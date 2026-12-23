@@ -393,27 +393,23 @@
   <section id="page-drawings" class="page-view">
     <div class="panel">
       <div class="panel-header">
-        <div class="panel-title">📐 Onaylı Klas Çizimleri (PDF)</div>
+        <div class="panel-title">📐 Onaylı Klas Çizimleri (PDF &amp; Klasör Gezgini)</div>
         <div style="display:flex; gap:7px; flex-wrap:wrap;">
+          <button type="button" class="btn btn-sm" id="dwgBackBtn" style="display:none;" onclick="goDrawingParent()">⬅ Üst Klasör</button>
           <button type="button" class="btn btn-primary btn-sm admin-only" onclick="toggleDrawingUpload()">➕ PDF Çizim Yükle</button>
         </div>
       </div>
       <div class="panel-body">
         <div id="drawingUploadBox" class="admin-only" style="display:none; background:var(--bg-card); border:1px solid var(--border-strong); border-radius:10px; padding:14px; margin-bottom:14px;">
+          <div style="font-size:12px; color:#34d399; font-weight:700; margin-bottom:8px;">
+            Hedef Klasör: <span id="dwgUploadTargetPath">Onaylı Çizimler</span>
+          </div>
           <div class="form-grid-2">
-            <div class="field"><label>Disiplin Klasörü</label>
-              <select id="dwgUploadDisc">
-                <option value="Piping">Piping</option>
-                <option value="Electrical">Electrical</option>
-                <option value="Ship Structures">Ship Structures</option>
-                <option value="HVAC">HVAC</option>
-                <option value="Statutory & Safety">Statutory &amp; Safety</option>
-                <option value="Machinery & Outfitting">Machinery &amp; Outfitting</option>
-                <option value="Interior">Interior</option>
-              </select>
+            <div class="field"><label>Yeni Alt Klasör Oluştur (Opsiyonel · Boş bırakılırsa aktif klasöre yükler)</label>
+              <input type="text" id="dwgUploadNewSub" placeholder="Örn: 15313-403 FIRE & BILGE SYSTEM">
             </div>
-            <div class="field"><label>Onaylı PDF Dosyası Seç (Çoklu Seçim Desteklenir)</label>
-              <input type="file" id="dwgUploadInput" accept="application/pdf,.pdf" multiple style="padding:6px;">
+            <div class="field"><label>PDF / Çizim Dosyası Seç (Çoklu Seçim Desteklenir)</label>
+              <input type="file" id="dwgUploadInput" accept="application/pdf,.pdf,image/*,.xlsx" multiple style="padding:6px;">
             </div>
           </div>
           <div style="margin-top:10px; display:flex; gap:8px;">
@@ -423,10 +419,14 @@
         </div>
 
         <div class="filter-bar" style="margin-bottom:10px;">
-          <input type="text" id="dwgSearch" placeholder="Çizim numarası veya başlık ara (Örn: 15313-403, Bilge, Fire)..." oninput="renderDrawings()">
+          <input type="text" id="dwgSearch" placeholder="Bu klasörde filtrele veya tüm alt klasörlerde ara (Örn: 15313-203, Bilge, Fire)..." oninput="renderDrawings()" onkeydown="if(event.key==='Enter') runDeepDrawingSearch()">
+          <button type="button" class="btn btn-primary btn-sm" onclick="runDeepDrawingSearch()">🔍 Tüm Alt Klasörlerde Ara</button>
+          <button type="button" class="btn btn-sm" id="dwgClearSearchBtn" style="display:none;" onclick="clearDeepDrawingSearch()">✕ Aramayı Kapat</button>
         </div>
-        <div id="dwgDiscPills" class="pill-row" style="margin-bottom:14px;"></div>
-        <div id="drawingList" class="card-grid-3"></div>
+
+        <div id="dwgBreadcrumb" class="dwg-breadcrumb"></div>
+        <div id="drawingFoldersWrap" style="margin-bottom:14px;"></div>
+        <div id="drawingFilesWrap"></div>
       </div>
     </div>
   </section>

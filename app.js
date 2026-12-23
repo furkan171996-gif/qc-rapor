@@ -236,7 +236,7 @@ let serverData = {
   remarks: [],
   publishedForms: [],
   driveForms: { kapatma: [], boru: [], kk: [] },
-  drawings: { disciplines: [], files: [] },
+  drawingsRoot: { rootId: '', folderId: '', folderName: 'Onaylı Çizimler', breadcrumbs: [{id:'', name:'Onaylı Çizimler'}], folders: [], files: [] },
   weeklyPlanFiles: [],
   weeklySurveyFiles: [],
   closureFiles: [],
@@ -260,7 +260,13 @@ let forms = {
 let activePage = 'forms';
 let activeFormSub = 'archive';
 let activeClassSub = 'plan';
-let activeDwgDisc = 'ALL';
+let dwgExplorer = {
+  current: { rootId: '', folderId: '', folderName: 'Onaylı Çizimler', breadcrumbs: [{ id: '', name: 'Onaylı Çizimler' }], folders: [], files: [] },
+  cache: {}, // folderId -> browse result
+  searchMode: false,
+  searchQuery: '',
+  searchResults: { folders: [], files: [] },
+};
 let activeExcelWorkbook = null;
 let activeExcelSheetIdx = 0;
 let activeExcelFileMeta = null;
@@ -396,11 +402,18 @@ async function syncDashboard(showMsg = false) {
       remarks: res.remarks || [],
       publishedForms: res.publishedForms || [],
       driveForms: res.driveForms || { kapatma: [], boru: [], kk: [] },
-      drawings: res.drawings || { disciplines: [], files: [] },
+      drawingsRoot: res.drawingsRoot || { rootId: '', folderId: '', folderName: 'Onaylı Çizimler', breadcrumbs: [{id:'',name:'Onaylı Çizimler'}], folders: [], files: [] },
       weeklyPlanFiles: res.weeklyPlanFiles || [],
       weeklySurveyFiles: res.weeklySurveyFiles || [],
       closureFiles: res.closureFiles || [],
     };
+    if (serverData.drawingsRoot) {
+      dwgExplorer.cache = {};
+      if (serverData.drawingsRoot.folderId) dwgExplorer.cache[serverData.drawingsRoot.folderId] = serverData.drawingsRoot;
+      if (!dwgExplorer.current.folderId || dwgExplorer.current.folderId === serverData.drawingsRoot.folderId) {
+        dwgExplorer.current = serverData.drawingsRoot;
+      }
+    }
     await dbPut('kv', { k: 'cachedDashboard', data: serverData, ts: Date.now() });
     renderAllViews();
     setSaveBadge('ok', '● Senkron ' + nowHHMM());
@@ -638,7 +651,13 @@ async function savePhotoRec(rec) {
 async function restoreLocalDrafts() {
   const saved = await dbGet('kv', 'formsDraft');
   const cachedDash = await dbGet('kv', 'cachedDashboard');
-  if (cachedDash && cachedDash.data) serverData = cachedDash.data;
+  if (cachedDash && cachedDash.data) {
+    serverData = cachedDash.data;
+    if (serverData.drawingsRoot) {
+      dwgExplorer.current = serverData.drawingsRoot;
+      if (serverData.drawingsRoot.folderId) dwgExplorer.cache[serverData.drawingsRoot.folderId] = serverData.drawingsRoot;
+    }
+  }
 
   const cachedFiles = await dbGetAll('fileCache');
   cachedFileIds = new Set(cachedFiles.map(x => x.id));
@@ -1432,7 +1451,8 @@ function renderAllViews() {
   const openRemCount = (serverData.remarks || []).filter(r => !String(r.durum || '').toLowerCase().includes('close')).length;
   document.getElementById('navCountForms').textContent = (serverData.publishedForms || []).length || allFormsCount;
   document.getElementById('navCountRemarks').textContent = openRemCount;
-  document.getElementById('navCountDrawings').textContent = (serverData.drawings.files || []).length;
+  const _dr = dwgExplorer.current || serverData.drawingsRoot || { folders: [], files: [] };
+  document.getElementById('navCountDrawings').textContent = (_dr.folders || []).length + (_dr.files || []).length;
   document.getElementById('navCountClass').textContent = (serverData.weeklyPlanFiles || []).length + (serverData.weeklySurveyFiles || []).length + (serverData.closureFiles || []).length;
 }
 
@@ -1669,72 +1689,214 @@ async function exportRemarkListExcel() {
   } finally { setBusy(false); }
 }
 
-// --- APPROVED CLASS DRAWINGS (PDF) ---
+// --- APPROVED CLASS DRAWINGS (MULTI-LEVEL FOLDER EXPLORER + DEEP SEARCH) ---
 function toggleDrawingUpload() {
   const b = document.getElementById('drawingUploadBox');
-  b.style.display = b.style.display === 'none' ? 'block' : 'none';
+  const nextOpen = b.style.display === 'none';
+  b.style.display = nextOpen ? 'block' : 'none';
+  if (nextOpen) {
+    const pathTxt = (dwgExplorer.current.breadcrumbs || []).map(x => x.name).join(' / ') || 'Onaylı Çizimler';
+    document.getElementById('dwgUploadTargetPath').textContent = pathTxt;
+  }
 }
 
 async function uploadDrawings() {
   const files = Array.from(document.getElementById('dwgUploadInput').files || []);
-  const disc = document.getElementById('dwgUploadDisc').value;
-  if (!files.length) return showToast('Lütfen en az bir PDF seçin.');
-  setBusy(true, `${files.length} çizim Drive'a yükleniyor...`);
+  const newSub = (document.getElementById('dwgUploadNewSub').value || '').trim();
+  if (!files.length) return showToast('Lütfen en az bir dosya seçin.');
+  setBusy(true, `${files.length} dosya Drive'a yükleniyor...`);
   try {
     for (let i = 0; i < files.length; i++) {
       document.getElementById('busyText').textContent = `Yükleniyor (${i + 1}/${files.length}): ${files[i].name}`;
       const buf = new Uint8Array(await files[i].arrayBuffer());
       await apiCall('uploadFile', {
-        target: 'drawing', discipline: disc,
-        fileName: files[i].name, mimeType: 'application/pdf',
+        target: 'drawing',
+        folderId: dwgExplorer.current.folderId || '',
+        newSubfolder: newSub,
+        fileName: files[i].name,
+        mimeType: files[i].type || 'application/pdf',
         fileBase64: XlsxEngine.uint8ToBase64(buf),
       });
     }
     document.getElementById('dwgUploadInput').value = '';
+    document.getElementById('dwgUploadNewSub').value = '';
     toggleDrawingUpload();
-    await syncDashboard(false);
-    showToast('Çizimler yüklendi!');
+    delete dwgExplorer.cache[dwgExplorer.current.folderId];
+    await openDrawingFolder(dwgExplorer.current.folderId || '', true);
+    showToast('Dosyalar yüklendi!');
   } catch (err) { alert('Yükleme hatası: ' + err.message); }
   finally { setBusy(false); }
 }
 
-function renderDrawings() {
-  const discs = ['ALL', ...(serverData.drawings.disciplines || [])];
-  document.getElementById('dwgDiscPills').innerHTML = discs.map(d =>
-    `<button type="button" class="filter-pill ${activeDwgDisc===d?'active':''}" onclick="activeDwgDisc='${esc(d)}';renderDrawings()">${d==='ALL'?'Tümü':esc(d)}</button>`
-  ).join('');
+async function openDrawingFolder(folderId, forceRefresh = false) {
+  dwgExplorer.searchMode = false;
+  document.getElementById('dwgClearSearchBtn').style.display = 'none';
+  document.getElementById('dwgSearch').value = '';
 
-  const q = normTR(document.getElementById('dwgSearch').value);
-  const files = (serverData.drawings.files || []).filter(f => {
-    if (activeDwgDisc !== 'ALL' && f.discipline !== activeDwgDisc) return false;
-    if (q && !normTR(`${f.name} ${f.discipline}`).includes(q)) return false;
-    return true;
-  });
-
-  const el = document.getElementById('drawingList');
-  if (!files.length) {
-    el.innerHTML = '<div class="empty-state" style="grid-column:1/-1;">Onaylı çizim bulunamadı. Drive\'daki <strong>01_Onayli_Cizimler</strong> klasörüne PDF bıraktığınızda burada otomatik görünür.</div>';
+  const key = folderId || (dwgExplorer.current.rootId || '');
+  if (!forceRefresh && key && dwgExplorer.cache[key]) {
+    dwgExplorer.current = dwgExplorer.cache[key];
+    renderDrawings();
     return;
   }
-  el.innerHTML = files.map(f => {
-    const isOff = cachedFileIds.has(f.id);
-    return `
-    <div class="item-card">
-      <div class="item-card-top">
-        <div class="item-card-title">📐 ${esc(f.name)}</div>
-        <span class="tag tag-blue">${esc(f.discipline)}</span>
-      </div>
-      <div class="item-card-meta">
-        <span>${fmtSize(f.size)}</span>
-        ${isOff ? '<span class="tag tag-close">Offline Hazır</span>' : ''}
-      </div>
-      <div class="item-card-actions">
-        <button type="button" class="btn btn-primary btn-sm" onclick="openDrivePdf('${esc(f.id)}','${esc(f.name)}',false)">👁 Aç</button>
-        <button type="button" class="btn btn-sm" onclick="openDrivePdf('${esc(f.id)}','${esc(f.name)}',true)">⬇ İndir</button>
-        <button type="button" class="btn btn-sm btn-danger admin-only" onclick="deleteRemoteFile('${esc(f.id)}')">🗑</button>
-      </div>
-    </div>`;
-  }).join('');
+  if (session.offlineMode || !session.apiUrl) {
+    renderDrawings();
+    return;
+  }
+  setBusy(true, 'Klasör içeriği yükleniyor...');
+  try {
+    const res = await apiCall('browseDrawings', { folderId: folderId || '' });
+    dwgExplorer.current = res;
+    if (res.folderId) dwgExplorer.cache[res.folderId] = res;
+    if (!folderId || folderId === res.rootId) serverData.drawingsRoot = res;
+    renderDrawings();
+    document.getElementById('navCountDrawings').textContent = (res.folders || []).length + (res.files || []).length;
+  } catch (err) {
+    alert('Klasör açılamadı: ' + err.message);
+  } finally {
+    setBusy(false);
+  }
+}
+
+function goDrawingParent() {
+  if (dwgExplorer.searchMode) {
+    clearDeepDrawingSearch();
+    return;
+  }
+  const crumbs = dwgExplorer.current.breadcrumbs || [];
+  if (crumbs.length >= 2) {
+    openDrawingFolder(crumbs[crumbs.length - 2].id);
+  }
+}
+
+async function runDeepDrawingSearch() {
+  const q = (document.getElementById('dwgSearch').value || '').trim();
+  if (q.length < 2) return showToast('Derin arama için en az 2 karakter yazın.');
+  if (session.offlineMode || !session.apiUrl) return showToast('Derin arama için sunucu bağlantısı gerekir.');
+  setBusy(true, `"${q}" tüm alt klasörlerde aranıyor...`);
+  try {
+    const res = await apiCall('searchDrawings', { query: q });
+    dwgExplorer.searchMode = true;
+    dwgExplorer.searchQuery = q;
+    dwgExplorer.searchResults = { folders: res.folders || [], files: res.files || [] };
+    document.getElementById('dwgClearSearchBtn').style.display = 'inline-flex';
+    renderDrawings();
+    const total = dwgExplorer.searchResults.folders.length + dwgExplorer.searchResults.files.length;
+    showToast(`${total} eşleşme bulundu.`);
+  } catch (err) {
+    alert('Arama hatası: ' + err.message);
+  } finally {
+    setBusy(false);
+  }
+}
+
+function clearDeepDrawingSearch() {
+  dwgExplorer.searchMode = false;
+  dwgExplorer.searchQuery = '';
+  document.getElementById('dwgSearch').value = '';
+  document.getElementById('dwgClearSearchBtn').style.display = 'none';
+  renderDrawings();
+}
+
+function fileIconForName(name, mime) {
+  const n = (name || '').toLowerCase();
+  if (n.endsWith('.pdf') || (mime || '').includes('pdf')) return '📄';
+  if (n.endsWith('.xlsx') || n.endsWith('.xls')) return '📊';
+  if (n.endsWith('.dwg') || n.endsWith('.dxf')) return '📐';
+  if (/\.(png|jpe?g|webp)$/.test(n) || (mime || '').startsWith('image/')) return '🖼️';
+  return '📎';
+}
+
+function renderDrawings() {
+  const bcEl = document.getElementById('dwgBreadcrumb');
+  const fWrap = document.getElementById('drawingFoldersWrap');
+  const flWrap = document.getElementById('drawingFilesWrap');
+  const backBtn = document.getElementById('dwgBackBtn');
+
+  let folders = [];
+  let files = [];
+
+  if (dwgExplorer.searchMode) {
+    backBtn.style.display = 'inline-flex';
+    bcEl.innerHTML = `<button type="button" class="crumb-btn" onclick="clearDeepDrawingSearch()">📐 Onaylı Çizimler</button>
+      <span class="crumb-sep">›</span>
+      <span class="crumb-btn active">🔍 Derin Arama: "${esc(dwgExplorer.searchQuery)}" (${dwgExplorer.searchResults.folders.length} klasör, ${dwgExplorer.searchResults.files.length} dosya)</span>`;
+    folders = dwgExplorer.searchResults.folders || [];
+    files = dwgExplorer.searchResults.files || [];
+  } else {
+    const cur = dwgExplorer.current || serverData.drawingsRoot || { breadcrumbs: [{ id: '', name: 'Onaylı Çizimler' }], folders: [], files: [] };
+    const crumbs = (cur.breadcrumbs && cur.breadcrumbs.length) ? cur.breadcrumbs : [{ id: cur.rootId || '', name: 'Onaylı Çizimler' }];
+    backBtn.style.display = crumbs.length > 1 ? 'inline-flex' : 'none';
+    bcEl.innerHTML = crumbs.map((c, i) => {
+      const isLast = i === crumbs.length - 1;
+      return `${i > 0 ? '<span class="crumb-sep">›</span>' : ''}<button type="button" class="crumb-btn ${isLast ? 'active' : ''}" onclick="openDrawingFolder('${esc(c.id)}')">${i === 0 ? '📐 ' : '📁 '}${esc(c.name)}</button>`;
+    }).join('');
+
+    const q = normTR(document.getElementById('dwgSearch').value);
+    folders = (cur.folders || []).filter(d => !q || normTR(d.name).includes(q));
+    files = (cur.files || []).filter(f => !q || normTR(f.name).includes(q));
+  }
+
+  // Render Subfolders
+  if (folders.length) {
+    fWrap.innerHTML = `
+      <div class="dwg-section-hdr">📁 Klasörler (${folders.length})</div>
+      <div class="card-grid-3">
+        ${folders.map(d => `
+          <div class="folder-card" onclick="openDrawingFolder('${esc(d.id)}')">
+            <div class="folder-card-left">
+              <span class="folder-ico">📁</span>
+              <div style="min-width:0;">
+                <div class="folder-name">${esc(d.name)}</div>
+                <div class="folder-sub">${d.path ? esc(d.path) : (d.updatedAt ? 'Güncelleme: ' + esc(d.updatedAt.slice(0, 10)) : 'Açmak için dokun')}</div>
+              </div>
+            </div>
+            <span class="folder-chev">›</span>
+          </div>`).join('')}
+      </div>`;
+  } else {
+    fWrap.innerHTML = '';
+  }
+
+  // Render Files
+  if (files.length) {
+    flWrap.innerHTML = `
+      <div class="dwg-section-hdr">📄 Dosyalar &amp; Çizimler (${files.length})</div>
+      <div class="card-grid-3">
+        ${files.map(f => {
+          const isOff = cachedFileIds.has(f.id);
+          const nLow = (f.name || '').toLowerCase();
+          const isPdf = nLow.endsWith('.pdf') || (f.mimeType || '').includes('pdf');
+          const isImg = /\.(png|jpe?g|webp)$/.test(nLow) || (f.mimeType || '').startsWith('image/');
+          const isXlsx = nLow.endsWith('.xlsx');
+          const ico = fileIconForName(f.name, f.mimeType);
+          return `
+          <div class="item-card">
+            <div class="item-card-top">
+              <div class="item-card-title">${ico} ${esc(f.name)}</div>
+              ${isOff ? '<span class="tag tag-close">Offline</span>' : ''}
+            </div>
+            <div class="item-card-meta">
+              ${f.path ? `<span>📁 ${esc(f.path)}</span>` : ''}
+              <span>${fmtSize(f.size)}</span>
+              ${f.updatedAt ? `<span>📅 ${esc(f.updatedAt.slice(0, 10))}</span>` : ''}
+            </div>
+            <div class="item-card-actions">
+              ${isPdf ? `<button type="button" class="btn btn-primary btn-sm" onclick="openDrivePdf('${esc(f.id)}','${esc(f.name)}',false)">👁 PDF Aç</button>` : ''}
+              ${isImg ? `<button type="button" class="btn btn-primary btn-sm" onclick="previewDriveImage('${esc(f.id)}','${esc(f.name)}')">👁 Gör</button>` : ''}
+              ${isXlsx ? `<button type="button" class="btn btn-primary btn-sm" onclick="switchPage('class');openClassExcel('${esc(f.id)}','${esc(f.name)}')">👁 Tablo</button>` : ''}
+              <button type="button" class="btn btn-sm" onclick="openDrivePdf('${esc(f.id)}','${esc(f.name)}',true)">⬇ İndir</button>
+              ${f.parentId ? `<button type="button" class="btn btn-sm" onclick="openDrawingFolder('${esc(f.parentId)}')">📁 Klasöre Git</button>` : ''}
+              <button type="button" class="btn btn-sm btn-danger admin-only" onclick="deleteRemoteFile('${esc(f.id)}')">🗑</button>
+            </div>
+          </div>`;
+        }).join('')}
+      </div>`;
+  } else if (!folders.length) {
+    flWrap.innerHTML = `<div class="empty-state">${dwgExplorer.searchMode ? 'Aramanızla eşleşen klasör veya dosya bulunamadı.' : 'Bu klasör boş. Diğer alt klasörlerde aramak için üstteki <strong>🔍 Tüm Alt Klasörlerde Ara</strong> butonunu kullanabilirsiniz.'}</div>`;
+  } else {
+    flWrap.innerHTML = '';
+  }
 }
 
 async function fetchDriveFileBlob(fileId, fallbackName, fallbackMime) {
@@ -1765,7 +1927,13 @@ async function openDrivePdf(fileId, fileName, directDownload) {
     viewerFileName = name;
     const url = URL.createObjectURL(blob);
     document.getElementById('viewerTitle').textContent = name;
-    document.getElementById('viewerBody').innerHTML = `<iframe src="${url}"></iframe>`;
+    document.getElementById('viewerBody').innerHTML = `<div style="width:100%;height:100%;display:flex;flex-direction:column;">
+      <div style="padding:8px 12px;background:#131c19;border-bottom:1px solid var(--border);display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap;font-size:12px;color:var(--text-muted);">
+        <span>Telefonda PDF önizleme görünmezse doğrudan indirin veya yeni sekmede açın.</span>
+        <a href="${url}" target="_blank" rel="noopener" class="btn btn-blue btn-sm" style="text-decoration:none;">↗ Yeni Sekmede Aç</a>
+      </div>
+      <iframe src="${url}" style="flex:1;width:100%;border:none;background:#fff;"></iframe>
+    </div>`;
     document.getElementById('viewerModal').classList.add('open');
   } catch (err) { alert('PDF açılamadı: ' + err.message); }
   finally { setBusy(false); }

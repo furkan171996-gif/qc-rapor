@@ -3,7 +3,7 @@
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
-<meta name="theme-color" content="#0b100f">
+<meta name="theme-color" content="#111a2e">
 <meta name="mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
@@ -59,7 +59,7 @@
   <div class="brand">
     <img id="brandLogo" class="brand-logo" alt="Logo">
     <div>
-      <div class="brand-title">ICE YACHT · M/Y DAYS QC <span style="font-size:10px;color:#34d399;font-weight:700;">v4.2</span></div>
+      <div class="brand-title">ICE YACHT · M/Y DAYS QC <span style="font-size:10px;color:#34d399;font-weight:700;">v5.0</span></div>
       <div class="brand-meta">
         <span id="roleBadge" class="role-badge viewer">İZLEYİCİ</span>
         <span id="saveBadge" class="save-badge">● Hazır</span>
@@ -322,25 +322,30 @@
        PAGE 2: CENTRAL QC REMARK TRACKING LIST
        ========================================================= -->
   <section id="page-remarks" class="page-view">
-    <div class="kpi-grid">
-      <div class="kpi-card"><div class="kpi-label">Toplam Remark</div><div class="kpi-val blue" id="remKpiTotal">0</div></div>
-      <div class="kpi-card"><div class="kpi-label">Açık (Open)</div><div class="kpi-val danger" id="remKpiOpen">0</div></div>
-      <div class="kpi-card"><div class="kpi-label">Kapalı (Close)</div><div class="kpi-val ok" id="remKpiClose">0</div></div>
-      <div class="kpi-card"><div class="kpi-label">Kapanma Oranı</div><div class="kpi-val warn" id="remKpiRate">0%</div></div>
+    <div class="kpi-grid cols-4">
+      <div class="kpi-card k-gold"><div class="kpi-label">Toplam Remark</div><div class="kpi-val gold" id="remKpiTotal">0</div></div>
+      <div class="kpi-card k-danger"><div class="kpi-label">Açık (Open)</div><div class="kpi-val danger" id="remKpiOpen">0</div></div>
+      <div class="kpi-card k-ok"><div class="kpi-label">Kapalı (Close)</div><div class="kpi-val ok" id="remKpiClose">0</div></div>
+      <div class="kpi-card k-blue"><div class="kpi-label">Kapanma Oranı</div><div class="kpi-val blue" id="remKpiRate">0%</div></div>
     </div>
+
+    <div id="remChartsGrid" class="charts-grid"></div>
 
     <div class="panel">
       <div class="panel-header">
         <div class="panel-title">📌 M/Y DAYS Kalite Kontrol Remark Takip Listesi</div>
-        <div style="display:flex; gap:7px; flex-wrap:wrap;">
-          <button type="button" class="btn btn-primary btn-sm admin-only" onclick="toggleQuickRemarkBox()">➕ Hızlı Remark Ekle</button>
-          <button type="button" class="btn btn-sm" onclick="exportRemarkListExcel()">⬇ Takip Listesi Excel (.xlsx)</button>
+        <div style="display:flex; gap:7px; flex-wrap:wrap; align-items:center;">
+          <div class="view-switch">
+            <button type="button" id="remViewTableBtn" class="active" onclick="setRemViewMode('table')">📊 Tablo</button>
+            <button type="button" id="remViewCardBtn" onclick="setRemViewMode('card')">🃏 Kart</button>
+          </div>
+          <button type="button" class="btn btn-primary btn-sm admin-only" onclick="toggleQuickRemarkBox()">➕ Hızlı Remark</button>
+          <button type="button" class="btn btn-sm" onclick="exportRemarkListExcel()">⬇ Excel (.xlsx)</button>
         </div>
       </div>
       <div class="panel-body">
-        <!-- Quick Add Single Remark (Admin Only) -->
         <div id="quickRemarkBox" class="admin-only" style="display:none; background:var(--bg-card); border:1px solid var(--border-strong); border-radius:10px; padding:14px; margin-bottom:14px;">
-          <div style="font-weight:700; font-size:13px; margin-bottom:10px; color:#34d399;">Yeni Tekil QC Remark Ekle</div>
+          <div style="font-weight:700; font-size:13px; margin-bottom:10px; color:var(--accent-bright);">Yeni Tekil QC Remark Ekle</div>
           <div class="form-grid">
             <div class="field"><label>Rapor No</label><input type="text" id="qrRaporNo" placeholder="Örn: KK-70"></div>
             <div class="field"><label>Remark No</label><input type="text" id="qrRemarkNo" placeholder="Örn: KK-70.01"></div>
@@ -371,9 +376,15 @@
           </div>
         </div>
 
+        <div id="remStatusPills" class="pill-row" style="margin-bottom:10px;">
+          <button type="button" class="filter-pill" data-st="" onclick="setRemStatusFilter('')">Tümü</button>
+          <button type="button" class="filter-pill p-open active" data-st="Open" onclick="setRemStatusFilter('Open')">🔴 Open (Açık)</button>
+          <button type="button" class="filter-pill p-close" data-st="Close" onclick="setRemStatusFilter('Close')">🟢 Close (Kapalı)</button>
+        </div>
+
         <div class="filter-bar" style="margin-bottom:12px;">
           <input type="text" id="remSearch" placeholder="Remark no, açıklama, lokasyon ara..." oninput="renderRemarks()">
-          <select id="remFilterStatus" onchange="renderRemarks()">
+          <select id="remFilterStatus" style="display:none;" onchange="renderRemarks()">
             <option value="">Tüm Durumlar</option>
             <option value="Open" selected>Sadece Açık (Open)</option>
             <option value="Close">Sadece Kapalı (Close)</option>
@@ -386,7 +397,7 @@
           </select>
         </div>
 
-        <div id="remarkCardList" class="card-grid"></div>
+        <div id="remarkListContainer"></div>
       </div>
     </div>
   </section>
@@ -460,27 +471,43 @@
       </div>
     </div>
 
-    <!-- Interactive Mobile Excel Viewer -->
+    <!-- Interactive Excel Data Grid & Live Charts Viewer -->
     <div id="excelViewerPanel" class="panel" style="display:none;">
       <div class="panel-header">
         <div class="panel-title" id="excelViewerTitle">Excel İçeriği</div>
-        <div style="display:flex; gap:7px; flex-wrap:wrap;">
-          <button type="button" id="excelDownloadActiveBtn" class="btn btn-sm" onclick="downloadActiveClassExcel()">⬇ Orijinal Excel İndir</button>
+        <div style="display:flex; gap:7px; flex-wrap:wrap; align-items:center;">
+          <div class="view-switch">
+            <button type="button" id="xlsViewTableBtn" class="active" onclick="setExcelViewMode('table')">📊 Tablo</button>
+            <button type="button" id="xlsViewCardBtn" onclick="setExcelViewMode('card')">🃏 Kart</button>
+          </div>
+          <button type="button" class="btn btn-sm" id="xlsToggleChartsBtn" onclick="toggleExcelCharts()">📈 Grafikler</button>
+          <button type="button" class="btn btn-sm" onclick="exportFilteredClassExcel()">⬇ Filtreli Excel</button>
+          <button type="button" id="excelDownloadActiveBtn" class="btn btn-primary btn-sm" onclick="downloadActiveClassExcel()">⬇ Orijinal Excel</button>
           <button type="button" class="btn btn-sm" onclick="closeExcelViewer()">✕ Kapat</button>
         </div>
       </div>
       <div class="panel-body">
         <div id="excelSheetTabs" class="pill-row" style="margin-bottom:12px;"></div>
         <div id="excelKpis" class="kpi-grid" style="margin-bottom:12px;"></div>
+        <div id="excelChartsGrid" class="charts-grid"></div>
+
+        <div id="excelStatusPills" class="pill-row" style="margin-bottom:10px;"></div>
+
         <div class="filter-bar" style="margin-bottom:12px;">
-          <input type="text" id="excelSearch" placeholder="Tablo içinde ara (Çizim no, remark, kişi, mahal)..." oninput="renderActiveExcelSheet()">
-          <select id="excelStatusFilter" onchange="renderActiveExcelSheet()">
-            <option value="">Tüm Durumlar</option>
-            <option value="OPEN">OPEN / AÇIK</option>
-            <option value="CLOSED">CLOSED / CLOSE / KAPATILDI</option>
+          <input type="text" id="excelSearch" placeholder="Tablo içinde ara (Çizim no, remark, kişi, disiplin, mahal)..." oninput="onExcelFilterChange()">
+          <select id="excelGroupFilter" style="display:none;" onchange="onExcelFilterChange()">
+            <option value="">Tüm Gruplar</option>
           </select>
+          <select id="excelPageSize" style="width:auto;min-width:110px;" onchange="onExcelFilterChange()">
+            <option value="50" selected>50 Satır</option>
+            <option value="100">100 Satır</option>
+            <option value="500">Tümü (500)</option>
+          </select>
+          <button type="button" class="btn btn-sm" id="excelResetFiltersBtn" style="display:none;" onclick="resetExcelFilters()">✕ Filtreyi Sıfırla</button>
         </div>
-        <div id="excelRowsContainer" class="card-grid"></div>
+
+        <div id="excelRowsContainer"></div>
+        <div id="excelPager" class="pager-bar"></div>
       </div>
     </div>
   </section>
@@ -513,7 +540,7 @@
           <button type="button" class="btn btn-warn btn-sm" onclick="openRoleSwitch()">🔑 Rol Değiştir / Çıkış Yap</button>
           <button type="button" class="btn btn-blue btn-sm" onclick="runConnectionDiag()">🧪 Bağlantı &amp; Drive Testi</button>
           <button type="button" class="btn btn-sm" onclick="clearOfflineCache()">🧹 Offline PDF Önbelleğini Temizle</button>
-          <button type="button" class="btn btn-sm btn-danger" onclick="forceAppUpdate()">♻ Önbelleği Sıfırla &amp; Güncelle (v4.2)</button>
+          <button type="button" class="btn btn-sm btn-danger" onclick="forceAppUpdate()">♻ Önbelleği Sıfırla &amp; Güncelle (v5.0)</button>
         </div>
         <pre id="diagOutput" style="display:none;margin-top:12px;background:#0a0f0e;border:1px solid var(--border-strong);border-radius:8px;padding:10px 12px;font-size:12px;color:#a7f3d0;white-space:pre-wrap;word-break:break-word;"></pre>
       </div>
@@ -593,6 +620,17 @@
   <div class="viewer-body" id="viewerBody"></div>
 </div>
 
+<!-- ROW DETAIL MODAL -->
+<div id="detailModal" class="detail-modal" onclick="if(event.target===this) closeDetailModal()">
+  <div class="detail-card">
+    <div class="detail-head">
+      <div class="annot-title" id="detailTitle">Satır Detayı</div>
+      <button type="button" class="btn btn-sm" onclick="closeDetailModal()">✕ Kapat</button>
+    </div>
+    <div class="detail-body" id="detailBody"></div>
+  </div>
+</div>
+
 <div id="toast" class="toast"></div>
 <div id="busyOverlay" class="busy-overlay">
   <div class="busy-card">
@@ -602,6 +640,7 @@
 </div>
 
 <script src="./logo.js"></script>
+<script src="./charts.js"></script>
 <script src="./xlsx-engine.js"></script>
 <script src="./app.js"></script>
 </body>

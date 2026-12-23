@@ -1,13 +1,13 @@
 {
   "name": "ICE YACHT · M/Y DAYS Kalite Kontrol Suite",
-  "short_name": "ICE68 QC",
-  "description": "M/Y DAYS Kalite Kontrol Formları, Remark Takip, Onaylı Çizimler ve Klas Survey Takip",
+  "short_name": "ICE YACHT QC",
+  "description": "ICE YACHT M/Y DAYS Kalite Kontrol Formları, Remark Takip, Onaylı Çizimler ve Klas Survey Takip",
   "start_url": "./index.html",
   "scope": "./",
   "display": "standalone",
   "orientation": "portrait",
-  "background_color": "#0b100f",
-  "theme_color": "#0b100f",
+  "background_color": "#0a101d",
+  "theme_color": "#111a2e",
   "icons": [
     {
       "src": "./icon-192.png",

@@ -442,7 +442,7 @@ async function syncDashboard(showMsg = false) {
       drawingsRoot: res.drawingsRoot || (res.drawings ? {
         rootId: '', folderId: '', folderName: 'Onaylı Çizimler (Eski Script v4.0)',
         breadcrumbs: [{ id: '', name: 'Onaylı Çizimler' }],
-        folders: (res.drawings.disciplines || []).map(d => ({ id: '', name: d + ' (Apps Script v4.2 gerekli)' })),
+        folders: (res.drawings.disciplines || []).map(d => ({ id: '', name: d + ' (Apps Script v5.0 gerekli)' })),
         files: res.drawings.files || [],
       } : { rootId: '', folderId: '', folderName: 'Onaylı Çizimler', breadcrumbs: [{id:'',name:'Onaylı Çizimler'}], folders: [], files: [] }),
       weeklyPlanFiles: res.weeklyPlanFiles || [],
@@ -460,7 +460,7 @@ async function syncDashboard(showMsg = false) {
     renderAllViews();
     setSaveBadge('ok', '● Senkron ' + nowHHMM());
     if (!res.drawingsRoot) {
-      showToast('⚠ Sunucu eski sürümde! Apps Script'i v4.2 ile "Yeni sürüm" olarak dağıtın.');
+      showToast('⚠ Sunucu eski sürümde! Apps Script'i v5.0 ile "Yeni sürüm" olarak dağıtın.');
     } else if (showMsg) {
       const fCnt = (res.drawingsRoot.folders || []).length;
       const flCnt = (res.drawingsRoot.files || []).length;
@@ -529,6 +529,7 @@ function setupGuards() {
   try { history.replaceState({ r: 1 }, ''); history.pushState({ g: 1 }, ''); } catch (e) {}
   window.addEventListener('popstate', () => {
     if (annotState.open) { closeAnnotator(); try { history.pushState({ g: 1 }, ''); } catch (e) {} return; }
+    if (document.getElementById('detailModal').classList.contains('open')) { closeDetailModal(); try { history.pushState({ g: 1 }, ''); } catch (e) {} return; }
     if (document.getElementById('viewerModal').classList.contains('open')) { closeViewer(); try { history.pushState({ g: 1 }, ''); } catch (e) {} return; }
     const now = Date.now();
     if (now - _lastBack < 2200) { saveFormsDraftNow(); return; }
@@ -1605,12 +1606,70 @@ async function submitQuickRemark() {
   finally { setBusy(false); }
 }
 
+let remUi = {
+  viewMode: 'table', // 'table' | 'card'
+  sortCol: 'siraNo',
+  sortDir: -1,
+};
+
+function setRemViewMode(mode) {
+  remUi.viewMode = mode;
+  document.getElementById('remViewTableBtn').classList.toggle('active', mode === 'table');
+  document.getElementById('remViewCardBtn').classList.toggle('active', mode === 'card');
+  renderRemarks();
+}
+
+function setRemStatusFilter(st) {
+  const sel = document.getElementById('remFilterStatus');
+  if (sel) sel.value = st;
+  document.querySelectorAll('#remStatusPills .filter-pill').forEach(b => {
+    b.classList.toggle('active', b.dataset.st === st);
+  });
+  renderRemarks();
+}
+
+function clickRemChartStatus(key) {
+  const cur = document.getElementById('remFilterStatus').value;
+  setRemStatusFilter(cur === key ? '' : key);
+}
+
+function clickRemChartDept(dept) {
+  const sel = document.getElementById('remFilterDept');
+  sel.value = (sel.value === dept) ? '' : dept;
+  renderRemarks();
+}
+
+function sortRemBy(col) {
+  if (remUi.sortCol === col) remUi.sortDir *= -1;
+  else { remUi.sortCol = col; remUi.sortDir = 1; }
+  renderRemarks();
+}
+
+function openRemarkDetail(id) {
+  const r = (serverData.remarks || []).find(x => x.id === id);
+  if (!r) return;
+  const pairs = [
+    ['Sıra No', r.siraNo],
+    ['Rapor No', r.raporNo],
+    ['Remark No', r.remarkNo],
+    ['Durum', r.durum],
+    ['İlgili Departman', r.departman],
+    ['Lokasyon', r.lokasyon],
+    ['Remark Yazılma Tarihi', r.yazilmaTarihi],
+    ['Remark Kapama Tarihi', r.kapamaTarihi],
+    ['Açıklama', r.aciklama],
+    ['Not', r.notText],
+    ['Kaynak Form', r.kaynakForm],
+  ].filter(p => String(p[1] ?? '').trim() !== '');
+  openDetailModal(`Remark Detayı · ${r.remarkNo || r.raporNo || ('#' + r.siraNo)}`, pairs);
+}
+
 function getFilteredRemarks() {
   const q = normTR(document.getElementById('remSearch').value);
   const st = document.getElementById('remFilterStatus').value;
   const dp = document.getElementById('remFilterDept').value;
   const lc = document.getElementById('remFilterLoc').value;
-  return (serverData.remarks || []).filter(r => {
+  const filtered = (serverData.remarks || []).filter(r => {
     const isClose = String(r.durum || '').toLowerCase().includes('close');
     if (st === 'Open' && isClose) return false;
     if (st === 'Close' && !isClose) return false;
@@ -1619,18 +1678,81 @@ function getFilteredRemarks() {
     if (q && !normTR(`${r.raporNo} ${r.remarkNo} ${r.departman} ${r.lokasyon} ${r.aciklama} ${r.notText}`).includes(q)) return false;
     return true;
   });
+  filtered.sort((a, b) => {
+    const av = a[remUi.sortCol] ?? '';
+    const bv = b[remUi.sortCol] ?? '';
+    if (remUi.sortCol === 'siraNo') return (Number(av) - Number(bv)) * remUi.sortDir;
+    return String(av).localeCompare(String(bv), 'tr', { numeric: true }) * remUi.sortDir;
+  });
+  return filtered;
 }
 
 function renderRemarks() {
   const all = serverData.remarks || [];
   const openCnt = all.filter(r => !String(r.durum || '').toLowerCase().includes('close')).length;
   const closeCnt = all.length - openCnt;
+  const rate = all.length ? Math.round((closeCnt / all.length) * 100) : 0;
+
   document.getElementById('remKpiTotal').textContent = all.length;
   document.getElementById('remKpiOpen').textContent = openCnt;
   document.getElementById('remKpiClose').textContent = closeCnt;
-  document.getElementById('remKpiRate').textContent = all.length ? Math.round((closeCnt / all.length) * 100) + '%' : '0%';
+  document.getElementById('remKpiRate').textContent = rate + '%';
 
-  // Populate dynamic dept & loc filter dropdowns preserving selection
+  // Render Live Charts on QC Remark Tracking page
+  const chartsEl = document.getElementById('remChartsGrid');
+  if (chartsEl && window.QcCharts) {
+    if (!all.length) {
+      chartsEl.innerHTML = '';
+    } else {
+      const curSt = document.getElementById('remFilterStatus').value;
+      const curDp = document.getElementById('remFilterDept').value;
+      const donutHtml = QcCharts.renderDonut(
+        'QC Remark Durum Dağılımı',
+        'Filtrelemek için dilime veya etikete tıklayın',
+        [
+          { key: 'Open', label: 'Open (Açık)', value: openCnt, color: '#ef4444' },
+          { key: 'Close', label: 'Close (Kapalı)', value: closeCnt, color: '#10b981' },
+        ],
+        { centerTop: rate + '%', centerSub: 'KAPALI', onSliceClickFn: 'clickRemChartStatus', activeKey: curSt }
+      );
+      const deptMap = {};
+      for (const r of all) {
+        const d = (r.departman || 'Üretim').trim();
+        if (!deptMap[d]) deptMap[d] = { open: 0, close: 0 };
+        if (String(r.durum || '').toLowerCase().includes('close')) deptMap[d].close++;
+        else deptMap[d].open++;
+      }
+      const barRows = Object.entries(deptMap)
+        .map(([k, v]) => ({
+          key: k, label: k, total: v.open + v.close,
+          segments: [
+            { label: 'Open', short: 'Açık', value: v.open, color: '#ef4444' },
+            { label: 'Close', short: 'Kapalı', value: v.close, color: '#10b981' },
+          ],
+        }))
+        .sort((a, b) => b.total - a.total);
+      const barHtml = QcCharts.renderStackedBars(
+        'Departman Bazlı Dağılım',
+        'Filtrelemek için departman çubuğuna tıklayın',
+        barRows,
+        {
+          onBarClickFn: 'clickRemChartDept', activeKey: curDp,
+          legend: [{ label: 'Open', color: '#ef4444' }, { label: 'Close', color: '#10b981' }],
+        }
+      );
+      chartsEl.innerHTML = donutHtml + barHtml;
+    }
+  }
+
+  // Sync status pills count
+  const pills = document.querySelectorAll('#remStatusPills .filter-pill');
+  if (pills.length >= 3) {
+    pills[0].textContent = `Tümü (${all.length})`;
+    pills[1].textContent = `🔴 Open (${openCnt})`;
+    pills[2].textContent = `🟢 Close (${closeCnt})`;
+  }
+
+  // Dynamic dept & loc dropdowns
   const deptSel = document.getElementById('remFilterDept');
   const locSel = document.getElementById('remFilterLoc');
   const curD = deptSel.value, curL = locSel.value;
@@ -1640,35 +1762,83 @@ function renderRemarks() {
   locSel.innerHTML = '<option value="">Tüm Lokasyonlar</option>' + locs.map(l => `<option value="${esc(l)}" ${l===curL?'selected':''}>${esc(l)}</option>`).join('');
 
   const list = getFilteredRemarks();
-  const el = document.getElementById('remarkCardList');
+  const container = document.getElementById('remarkListContainer');
   if (!list.length) {
-    el.innerHTML = '<div class="empty-state" style="grid-column:1/-1;">Filtreye uyan QC remark kaydı bulunamadı.</div>';
+    container.innerHTML = '<div class="empty-state">Filtreye uyan QC remark kaydı bulunamadı.</div>';
     return;
   }
-  el.innerHTML = list.map(r => {
-    const isClose = String(r.durum || '').toLowerCase().includes('close');
-    return `
-    <div class="item-card ${isClose ? 'status-close' : 'status-open'}">
-      <div class="item-card-top">
-        <div class="item-card-title">#${r.siraNo || ''} · ${esc(r.remarkNo || r.raporNo)} <span style="color:var(--text-muted);font-weight:500;">(${esc(r.lokasyon || '-')})</span></div>
-        <span class="tag ${isClose ? 'tag-close' : 'tag-open'}">${isClose ? 'CLOSE' : 'OPEN'}</span>
-      </div>
-      <div class="item-card-meta">
-        <span class="tag tag-gray">${esc(r.departman || 'Üretim')}</span>
-        ${r.raporNo ? `<span>📄 ${esc(r.raporNo)}</span>` : ''}
-        ${r.yazilmaTarihi ? `<span>📅 ${esc(r.yazilmaTarihi)}</span>` : ''}
-        ${r.kapamaTarihi ? `<span>✅ ${esc(r.kapamaTarihi)}</span>` : ''}
-      </div>
-      <div class="item-card-desc">${esc(r.aciklama)}</div>
-      ${r.notText ? `<div style="font-size:11.5px;color:#fbbf24;">Not: ${esc(r.notText)}</div>` : ''}
-      <div class="item-card-actions">
-        ${r.fotoFileId ? `<button type="button" class="btn btn-blue btn-sm" onclick="previewDriveImage('${esc(r.fotoFileId)}','${esc(r.remarkNo || 'Foto')}')">🖼️ Fotoğrafı Gör</button>` : ''}
-        <button type="button" class="btn ${isClose ? 'btn-warn' : 'btn-primary'} btn-sm admin-only" onclick="toggleRemarkStatus('${esc(r.id)}','${isClose ? 'Open' : 'Close'}')">${isClose ? '↩ Yeniden Aç' : '✓ Kapat (Close)'}</button>
-        <button type="button" class="btn btn-sm admin-only" onclick="editRemarkNote('${esc(r.id)}')">✏ Not</button>
-        <button type="button" class="btn btn-sm btn-danger admin-only" onclick="deleteRemarkItem('${esc(r.id)}')">🗑</button>
-      </div>
-    </div>`;
-  }).join('');
+
+  if (remUi.viewMode === 'table') {
+    const sIco = (c) => remUi.sortCol === c ? `<span class="sort-ico">${remUi.sortDir > 0 ? '▲' : '▼'}</span>` : '';
+    container.innerHTML = `
+      <div class="excel-grid-wrap">
+        <table class="excel-grid">
+          <thead>
+            <tr>
+              <th onclick="sortRemBy('siraNo')" style="width:52px;">No${sIco('siraNo')}</th>
+              <th onclick="sortRemBy('raporNo')">Rapor No${sIco('raporNo')}</th>
+              <th onclick="sortRemBy('remarkNo')">Remark No${sIco('remarkNo')}</th>
+              <th onclick="sortRemBy('departman')">Departman${sIco('departman')}</th>
+              <th onclick="sortRemBy('lokasyon')">Lokasyon${sIco('lokasyon')}</th>
+              <th onclick="sortRemBy('aciklama')" style="min-width:260px;">Açıklama${sIco('aciklama')}</th>
+              <th onclick="sortRemBy('yazilmaTarihi')">Yazılma${sIco('yazilmaTarihi')}</th>
+              <th onclick="sortRemBy('kapamaTarihi')">Kapama${sIco('kapamaTarihi')}</th>
+              <th onclick="sortRemBy('durum')">Durum${sIco('durum')}</th>
+              <th>İşlem</th>
+            </tr>
+          </thead>
+          <tbody>
+            ${list.map(r => {
+              const isClose = String(r.durum || '').toLowerCase().includes('close');
+              return `<tr class="${isClose ? 'tr-close' : 'tr-open'}" onclick="openRemarkDetail('${esc(r.id)}')">
+                <td class="cell-num">${r.siraNo || ''}</td>
+                <td class="cell-nowrap"><strong>${esc(r.raporNo || '-')}</strong></td>
+                <td class="cell-nowrap" style="color:var(--accent-bright);font-weight:700;">${esc(r.remarkNo || '-')}</td>
+                <td class="cell-nowrap"><span class="tag tag-gray">${esc(r.departman || 'Üretim')}</span></td>
+                <td class="cell-nowrap">${esc(r.lokasyon || '-')}</td>
+                <td><div class="cell-clamp">${esc(r.aciklama)}</div>${r.notText ? `<div style="font-size:11px;color:var(--accent-bright);margin-top:2px;">Not: ${esc(r.notText)}</div>` : ''}</td>
+                <td class="cell-nowrap">${esc(r.yazilmaTarihi || '-')}</td>
+                <td class="cell-nowrap">${esc(r.kapamaTarihi || '-')}</td>
+                <td class="cell-nowrap"><span class="tag ${isClose ? 'tag-close' : 'tag-open'}">${isClose ? 'CLOSE' : 'OPEN'}</span></td>
+                <td class="cell-nowrap" onclick="event.stopPropagation()">
+                  <div style="display:flex;gap:4px;">
+                    ${r.fotoFileId ? `<button type="button" class="btn btn-blue btn-sm btn-icon" title="Fotoğraf" onclick="previewDriveImage('${esc(r.fotoFileId)}','${esc(r.remarkNo || 'Foto')}')">🖼️</button>` : ''}
+                    <button type="button" class="btn ${isClose ? 'btn-warn' : 'btn-ok'} btn-sm btn-icon admin-only" title="${isClose ? 'Yeniden Aç' : 'Kapat'}" onclick="toggleRemarkStatus('${esc(r.id)}','${isClose ? 'Open' : 'Close'}')">${isClose ? '↩' : '✓'}</button>
+                    <button type="button" class="btn btn-sm btn-icon admin-only" title="Not" onclick="editRemarkNote('${esc(r.id)}')">✏</button>
+                    <button type="button" class="btn btn-sm btn-icon btn-danger admin-only" title="Sil" onclick="deleteRemarkItem('${esc(r.id)}')">🗑</button>
+                  </div>
+                </td>
+              </tr>`;
+            }).join('')}
+          </tbody>
+        </table>
+      </div>`;
+  } else {
+    container.innerHTML = `<div class="card-grid">` + list.map(r => {
+      const isClose = String(r.durum || '').toLowerCase().includes('close');
+      return `
+      <div class="item-card ${isClose ? 'status-close' : 'status-open'}">
+        <div class="item-card-top">
+          <div class="item-card-title">#${r.siraNo || ''} · ${esc(r.remarkNo || r.raporNo)} <span style="color:var(--text-muted);font-weight:500;">(${esc(r.lokasyon || '-')})</span></div>
+          <span class="tag ${isClose ? 'tag-close' : 'tag-open'}">${isClose ? 'CLOSE' : 'OPEN'}</span>
+        </div>
+        <div class="item-card-meta">
+          <span class="tag tag-gray">${esc(r.departman || 'Üretim')}</span>
+          ${r.raporNo ? `<span>📄 ${esc(r.raporNo)}</span>` : ''}
+          ${r.yazilmaTarihi ? `<span>📅 ${esc(r.yazilmaTarihi)}</span>` : ''}
+          ${r.kapamaTarihi ? `<span>✅ ${esc(r.kapamaTarihi)}</span>` : ''}
+        </div>
+        <div class="item-card-desc">${esc(r.aciklama)}</div>
+        ${r.notText ? `<div style="font-size:11.5px;color:var(--accent-bright);">Not: ${esc(r.notText)}</div>` : ''}
+        <div class="item-card-actions">
+          ${r.fotoFileId ? `<button type="button" class="btn btn-blue btn-sm" onclick="previewDriveImage('${esc(r.fotoFileId)}','${esc(r.remarkNo || 'Foto')}')">🖼️ Fotoğrafı Gör</button>` : ''}
+          <button type="button" class="btn ${isClose ? 'btn-warn' : 'btn-ok'} btn-sm admin-only" onclick="toggleRemarkStatus('${esc(r.id)}','${isClose ? 'Open' : 'Close'}')">${isClose ? '↩ Yeniden Aç' : '✓ Kapat (Close)'}</button>
+          <button type="button" class="btn btn-sm admin-only" onclick="editRemarkNote('${esc(r.id)}')">✏ Not</button>
+          <button type="button" class="btn btn-sm btn-danger admin-only" onclick="deleteRemarkItem('${esc(r.id)}')">🗑</button>
+        </div>
+      </div>`;
+    }).join('') + `</div>`;
+  }
 }
 
 async function toggleRemarkStatus(id, nextStatus) {
@@ -2109,19 +2279,140 @@ async function previewLocalExcel(ev) {
   finally { setBusy(false); ev.target.value = ''; }
 }
 
+let xlsUi = {
+  viewMode: 'table', // 'table' | 'card'
+  showCharts: true,
+  statusFilter: '',
+  groupFilter: '',
+  sortCol: -1,
+  sortDir: 1,
+  page: 1,
+  parsedSheet: null, // cached analyzed sheet
+  filteredRows: [],
+};
+
+function openDetailModal(title, pairs) {
+  document.getElementById('detailTitle').textContent = title;
+  document.getElementById('detailBody').innerHTML = pairs.map(([k, v]) => `
+    <div class="detail-kv">
+      <div class="detail-k">${esc(k)}</div>
+      <div class="detail-v">${esc(v)}</div>
+    </div>`).join('');
+  document.getElementById('detailModal').classList.add('open');
+}
+
+function closeDetailModal() {
+  document.getElementById('detailModal').classList.remove('open');
+}
+
+function setExcelViewMode(mode) {
+  xlsUi.viewMode = mode;
+  document.getElementById('xlsViewTableBtn').classList.toggle('active', mode === 'table');
+  document.getElementById('xlsViewCardBtn').classList.toggle('active', mode === 'card');
+  renderActiveExcelSheet(false);
+}
+
+function toggleExcelCharts() {
+  xlsUi.showCharts = !xlsUi.showCharts;
+  const g = document.getElementById('excelChartsGrid');
+  if (g) g.style.display = xlsUi.showCharts ? 'grid' : 'none';
+}
+
+function setExcelStatusFilter(st) {
+  xlsUi.statusFilter = (xlsUi.statusFilter === st && st !== '') ? '' : st;
+  xlsUi.page = 1;
+  renderActiveExcelSheet(false);
+}
+
+function clickExcelChartGroup(val) {
+  const sel = document.getElementById('excelGroupFilter');
+  xlsUi.groupFilter = (xlsUi.groupFilter === val) ? '' : val;
+  if (sel) sel.value = xlsUi.groupFilter;
+  xlsUi.page = 1;
+  renderActiveExcelSheet(false);
+}
+
+function onExcelFilterChange() {
+  const sel = document.getElementById('excelGroupFilter');
+  xlsUi.groupFilter = sel ? sel.value : '';
+  xlsUi.page = 1;
+  renderActiveExcelSheet(false);
+}
+
+function resetExcelFilters() {
+  document.getElementById('excelSearch').value = '';
+  xlsUi.statusFilter = '';
+  xlsUi.groupFilter = '';
+  const sel = document.getElementById('excelGroupFilter');
+  if (sel) sel.value = '';
+  xlsUi.sortCol = -1;
+  xlsUi.page = 1;
+  renderActiveExcelSheet(false);
+}
+
+function sortExcelBy(ci) {
+  if (xlsUi.sortCol === ci) xlsUi.sortDir *= -1;
+  else { xlsUi.sortCol = ci; xlsUi.sortDir = 1; }
+  xlsUi.page = 1;
+  renderActiveExcelSheet(false);
+}
+
+function gotoExcelPage(p) {
+  xlsUi.page = p;
+  renderActiveExcelSheet(false);
+  const w = document.querySelector('#excelRowsContainer .excel-grid-wrap');
+  if (w) w.scrollTop = 0;
+}
+
+function openExcelRowDetail(rowIdxInFiltered) {
+  const ps = xlsUi.parsedSheet;
+  const r = xlsUi.filteredRows[rowIdxInFiltered];
+  if (!ps || !r) return;
+  const pairs = [];
+  for (let c = 0; c < ps.headers.length; c++) {
+    const val = String(r[c] ?? '').trim();
+    if (!val) continue;
+    pairs.push([ps.headers[c], val]);
+  }
+  openDetailModal(`${ps.sheetName} · Satır #${rowIdxInFiltered + 1}`, pairs);
+}
+
+async function exportFilteredClassExcel() {
+  const ps = xlsUi.parsedSheet;
+  if (!ps || !xlsUi.filteredRows.length) return showToast('Dışa aktarılacak satır yok.');
+  setBusy(true, 'Filtrelenmiş Excel oluşturuluyor...');
+  try {
+    const baseName = (activeExcelFileMeta ? activeExcelFileMeta.name : 'Tablo').replace(/\.xlsx$/i, '');
+    const bytes = await XlsxEngine.buildGenericTableXlsx({
+      title: `${baseName} — ${ps.sheetName}`,
+      sheetName: ps.sheetName,
+      headers: ps.headers,
+      rows: xlsUi.filteredRows,
+    });
+    const fname = `${baseName}_${ps.sheetName}_Filtreli.xlsx`.replace(/[\\/:*?"<>|]/g, '_');
+    downloadBlob(new Blob([bytes], { type: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet' }), fname);
+    showToast(`Filtreli Excel indirildi (${xlsUi.filteredRows.length} satır).`);
+  } finally { setBusy(false); }
+}
+
 function showExcelViewer(title) {
   document.getElementById('excelViewerTitle').textContent = '📊 ' + title;
   document.getElementById('excelViewerPanel').style.display = 'block';
   document.getElementById('excelSearch').value = '';
-  document.getElementById('excelStatusFilter').value = '';
+  xlsUi.statusFilter = '';
+  xlsUi.groupFilter = '';
+  xlsUi.sortCol = -1;
+  xlsUi.sortDir = 1;
+  xlsUi.page = 1;
   renderExcelSheetTabs();
-  renderActiveExcelSheet();
+  renderActiveExcelSheet(true);
   document.getElementById('excelViewerPanel').scrollIntoView({ behavior: 'smooth', block: 'start' });
 }
 
 function closeExcelViewer() {
   document.getElementById('excelViewerPanel').style.display = 'none';
   activeExcelWorkbook = null;
+  xlsUi.parsedSheet = null;
 }
 
 function downloadActiveClassExcel() {
@@ -2133,82 +2424,503 @@ function downloadActiveClassExcel() {
 function renderExcelSheetTabs() {
   if (!activeExcelWorkbook) return;
   document.getElementById('excelSheetTabs').innerHTML = activeExcelWorkbook.sheets.map((s, idx) =>
-    `<button type="button" class="filter-pill ${idx===activeExcelSheetIdx?'active':''}" onclick="activeExcelSheetIdx=${idx};renderExcelSheetTabs();renderActiveExcelSheet()">${esc(s.name)} (${Math.max(0, s.rows.length - 1)})</button>`
+    `<button type="button" class="filter-pill ${idx===activeExcelSheetIdx?'active':''}" onclick="selectExcelSheet(${idx})">${esc(s.name)} (${Math.max(0, s.rows.length - 1)})</button>`
   ).join('');
 }
 
-function renderActiveExcelSheet() {
+function selectExcelSheet(idx) {
+  activeExcelSheetIdx = idx;
+  xlsUi.statusFilter = '';
+  xlsUi.groupFilter = '';
+  xlsUi.sortCol = -1;
+  xlsUi.page = 1;
+  document.getElementById('excelSearch').value = '';
+  renderExcelSheetTabs();
+  renderActiveExcelSheet(true);
+}
+
+// Classify any status cell cleanly for badges, KPIs & charts
+function classifyStatusVal(raw) {
+  const s = String(raw || '').trim();
+  const u = s.toUpperCase();
+  if (!s || s === '-') return { bucket: 'other', label: s || 'Boş', cls: 'tag-gray', color: '#64748b' };
+  if (u === 'NOT READY' || u === 'NOTREADY') return { bucket: 'open', label: 'NOT READY', cls: 'tag-open', color: '#f97316' };
+  if (u === 'READY') return { bucket: 'warn', label: 'READY', cls: 'tag-warn', color: '#f59e0b' };
+  if (/\bOPEN\b|^AÇIK$|^ACIK$/.test(u)) return { bucket: 'open', label: u.includes('AÇIK') || u.includes('ACIK') ? 'Açık' : 'OPEN', cls: 'tag-open', color: '#ef4444' };
+  if (/\bCLOSE|KAPATILDI|KAPALI|APPROVED|ONAYLANDI/.test(u) || s === '+') return { bucket: 'close', label: s === '+' ? 'Kontrol (+)' : (u.includes('KAPAT') ? 'Kapatıldı' : 'CLOSE'), cls: 'tag-close', color: '#10b981' };
+  if (/DEVAM|PROGRESS|BEKL|PENDING/.test(u) || s === '/') return { bucket: 'warn', label: s === '/' ? 'Beklemede (/)' : s, cls: 'tag-warn', color: '#f59e0b' };
+  if (/KAPSAM DIŞI|N\/A/.test(u)) return { bucket: 'na', label: 'Kapsam Dışı', cls: 'tag-gray', color: '#64748b' };
+  return { bucket: 'other', label: s, cls: 'tag-blue', color: '#60a5fa' };
+}
+
+function analyzeExcelSheet(sheet) {
+  const rawRows = sheet.rows || [];
+  if (!rawRows.length) return { sheetName: sheet.name, headers: [], rows: [], stCol: -1, grpCol: -1, kind: 'empty' };
+
+  // Find real header row: prefer row containing classic table header keywords, else first row with >= 3 filled cols
+  let hdrIdx = 0;
+  let bestScore = -1;
+  const hdrRegex = /(remark\s*no|status|durum|subject|finding|discipline|drw\s*no|drawing|mahal|related\s*person|departman|not\s*ready|reviewer|kategori|disiplin|send\s*date)/i;
+  for (let i = 0; i < Math.min(10, rawRows.length); i++) {
+    const filled = rawRows[i].filter(c => String(c || '').trim() !== '').length;
+    const kwHits = rawRows[i].filter(c => hdrRegex.test(String(c || ''))).length;
+    const score = kwHits * 10 + (filled >= 3 ? filled : 0);
+    if (score > bestScore && filled >= 2) { bestScore = score; hdrIdx = i; }
+  }
+
+  // Keep only columns that actually have header OR data in at least 1 row
+  const maxC = Math.max(...rawRows.slice(hdrIdx).map(r => r.length), 0);
+  const activeCols = [];
+  for (let c = 0; c < maxC; c++) {
+    const h = String((rawRows[hdrIdx] && rawRows[hdrIdx][c]) || '').trim();
+    const hasData = rawRows.slice(hdrIdx + 1).some(r => String((r && r[c]) || '').trim() !== '');
+    if (h || hasData) activeCols.push(c);
+  }
+
+  const headers = activeCols.map((c, idx) => {
+    const h = String((rawRows[hdrIdx] && rawRows[hdrIdx][c]) || '').trim();
+    if (h) return h;
+    // Smart fallback for unnamed date column next to SURVEYOR CONTROL
+    const prev = idx > 0 ? String((rawRows[hdrIdx] && rawRows[hdrIdx][activeCols[idx - 1]]) || '') : '';
+    if (/surveyor\s*control/i.test(prev)) return 'CONTROL DATE';
+    return 'Sütun ' + (idx + 1);
+  });
+
+  const rows = rawRows.slice(hdrIdx + 1)
+    .map(r => activeCols.map(c => String((r && r[c]) ?? '').trim()))
+    .filter(r => r.some(v => v !== ''));
+
+  // Detect primary Status column
+  let stCol = headers.findIndex(h => /^status$|^finding\s*status$|^durum$|^surveyor\s*control$/i.test(h.trim()));
+  if (stCol < 0) stCol = headers.findIndex(h => /status|durum|surveyor\s*control/i.test(h));
+
+  // Detect Closure Matrix (ICE68 Interior / Technical Area: multiple bulkhead/ceiling/floor columns)
+  const matrixCols = headers.map((h, i) => /bulkhead|ceiling|floor/i.test(h) ? i : -1).filter(i => i >= 0);
+
+  // Detect best Group column (Person, Discipline, Deck, Type, Dept, Category)
+  const grpPatterns = [
+    /related\s*person|sorumlu/i,
+    /wbs\s*discipline|disiplin/i,
+    /^deck$/i,
+    /departman/i,
+    /finding\s*type/i,
+    /durum\s*kategorisi|kategori/i,
+    /reviewer/i,
+  ];
+  let grpCol = -1;
+  for (const pat of grpPatterns) {
+    const found = headers.findIndex((h, i) => i !== stCol && pat.test(h));
+    if (found >= 0) { grpCol = found; break; }
+  }
+
+  // Detect Time-Series Trend sheet (rows labeled Open / Close / Total across columns OR columns Open / Close / Total)
+  let trendPoints = null;
+  const openRowIdx = rawRows.findIndex(r => /^open$/i.test(String(r[0] || '').trim()) || /^open$/i.test(String(r[1] || '').trim()));
+  const closeRowIdx = rawRows.findIndex(r => /^close$/i.test(String(r[0] || '').trim()) || /^close$/i.test(String(r[1] || '').trim()));
+  const totalRowIdx = rawRows.findIndex(r => /^total$/i.test(String(r[0] || '').trim()) || /^total$/i.test(String(r[1] || '').trim()));
+  if (openRowIdx >= 0 && closeRowIdx >= 0 && openRowIdx > 0) {
+    const labelRow = rawRows[openRowIdx - 1] || [];
+    const pts = [];
+    for (let c = 1; c < Math.max(labelRow.length, rawRows[openRowIdx].length); c++) {
+      const ov = Number(rawRows[openRowIdx][c]);
+      const cv = Number(rawRows[closeRowIdx][c]);
+      const tv = totalRowIdx >= 0 ? Number(rawRows[totalRowIdx][c]) : (ov + cv);
+      if (Number.isFinite(ov) && Number.isFinite(cv) && (ov > 0 || cv > 0)) {
+        const lbl = String(labelRow[c] || labelRow[c - 1] || ('#' + (pts.length + 1))).trim();
+        pts.push({ label: lbl, open: ov, close: cv, total: Number.isFinite(tv) ? tv : (ov + cv) });
+      }
+    }
+    if (pts.length >= 2) trendPoints = pts;
+  }
+
+  // Detect Summary/Chart Table sheet (small table <= 25 rows with numeric counts like Class Remark Status / Analiz / Drawings Chart)
+  let summaryInfo = null;
+  if (!trendPoints && matrixCols.length === 0 && stCol < 0 && rows.length >= 2 && rows.length <= 28) {
+    const numCols = [];
+    for (let c = 1; c < headers.length; c++) {
+      const numHits = rows.filter(r => /^\d+(\.\d+)?$/.test(r[c])).length;
+      if (numHits >= Math.max(2, Math.floor(rows.length * 0.5))) numCols.push(c);
+    }
+    if (numCols.length >= 1) {
+      summaryInfo = { labelCol: 0, numCols };
+    }
+  }
+
+  return { sheetName: sheet.name, headers, rows, stCol, grpCol, matrixCols, trendPoints, summaryInfo };
+}
+
+function buildExcelChartsHtml(ps) {
+  if (!window.QcCharts || !ps || !ps.rows.length) return '';
+
+  // Case 1: Trend Line Sheet (e.g. Analysis of Class Remarks, Approved Drawing Controls)
+  if (ps.trendPoints && ps.trendPoints.length >= 2) {
+    return QcCharts.renderTrendLine(
+      `${ps.sheetName} — Zaman İçinde Open / Close Grafiği`,
+      `${ps.trendPoints.length} dönem kaydı`,
+      ps.trendPoints
+    );
+  }
+
+  // Case 2: Closure Matrix Sheet (ICE68 Interior / Technical Area)
+  if (ps.matrixCols && ps.matrixCols.length >= 3) {
+    const counts = { 'Kapatıldı': 0, 'Açık': 0, 'Devam Ediyor': 0, 'Kapsam Dışı': 0 };
+    const byDeck = {};
+    const deckCol = ps.headers.findIndex(h => /^deck$/i.test(h));
+    for (const r of ps.rows) {
+      const dk = deckCol >= 0 ? (r[deckCol] || 'Diğer') : 'Genel';
+      if (!byDeck[dk]) byDeck[dk] = { closed: 0, open: 0, prog: 0 };
+      for (const mc of ps.matrixCols) {
+        const v = String(r[mc] || '').trim();
+        if (/kapat/i.test(v)) { counts['Kapatıldı']++; byDeck[dk].closed++; }
+        else if (/açık|acik/i.test(v)) { counts['Açık']++; byDeck[dk].open++; }
+        else if (/devam/i.test(v)) { counts['Devam Ediyor']++; byDeck[dk].prog++; }
+        else if (/kapsam/i.test(v)) counts['Kapsam Dışı']++;
+      }
+    }
+    const activeTotal = counts['Kapatıldı'] + counts['Açık'] + counts['Devam Ediyor'];
+    const pct = activeTotal ? Math.round((counts['Kapatıldı'] / activeTotal) * 100) : 0;
+    const donut = QcCharts.renderDonut(
+      'Yüzey Kapama Durumu (Duvar / Tavan / Zemin)',
+      `Kapsam içi ${activeTotal} yüzey`,
+      [
+        { key: 'Kapatıldı', label: 'Kapatıldı', value: counts['Kapatıldı'], color: '#10b981' },
+        { key: 'Açık', label: 'Açık', value: counts['Açık'], color: '#ef4444' },
+        { key: 'Devam Ediyor', label: 'Devam Ediyor', value: counts['Devam Ediyor'], color: '#f59e0b' },
+        { key: 'Kapsam Dışı', label: 'Kapsam Dışı', value: counts['Kapsam Dışı'], color: '#64748b' },
+      ],
+      { centerTop: pct + '%', centerSub: 'KAPANDI' }
+    );
+    const barRows = Object.entries(byDeck).map(([k, v]) => ({
+      key: k, label: k, total: v.closed + v.open + v.prog,
+      segments: [
+        { label: 'Açık', short: 'Açık', value: v.open, color: '#ef4444' },
+        { label: 'Devam', short: 'Devam', value: v.prog, color: '#f59e0b' },
+        { label: 'Kapatıldı', short: 'Kapalı', value: v.closed, color: '#10b981' },
+      ],
+    })).sort((a, b) => b.total - a.total);
+    const bars = QcCharts.renderStackedBars(
+      'Güverte (Deck) Bazlı Kapama İlerlemesi',
+      'Filtrelemek için güverteye tıklayın',
+      barRows,
+      {
+        onBarClickFn: deckCol >= 0 ? 'clickExcelChartGroup' : null,
+        activeKey: xlsUi.groupFilter,
+        legend: [{ label: 'Açık', color: '#ef4444' }, { label: 'Devam', color: '#f59e0b' }, { label: 'Kapatıldı', color: '#10b981' }],
+      }
+    );
+    return donut + bars;
+  }
+
+  // Case 3: Summary / Analysis Sheet (e.g. Class Remark Status, Teknik/Surveyor Analiz, Drawings Chart)
+  if (ps.summaryInfo) {
+    const { labelCol, numCols } = ps.summaryInfo;
+    const dataOnly = ps.rows.filter(r => r[labelCol] && !/^(toplam|total)/i.test(r[labelCol]));
+    const openC = ps.headers.findIndex(h => /^open$/i.test(h.trim()));
+    const closeC = ps.headers.findIndex(h => /^close/i.test(h.trim()));
+    const readyC = ps.headers.findIndex(h => /^ready$/i.test(h.trim()));
+    const notReadyC = ps.headers.findIndex(h => /not\s*ready/i.test(h.trim()));
+
+    if (openC >= 0 && closeC >= 0) {
+      let totOpen = 0, totClose = 0, totReady = 0, totNR = 0;
+      const barRows = dataOnly.map(r => {
+        const o = Number(r[openC]) || 0, cl = Number(r[closeC]) || 0;
+        const rd = readyC >= 0 ? (Number(r[readyC]) || 0) : 0;
+        const nr = notReadyC >= 0 ? (Number(r[notReadyC]) || 0) : 0;
+        totOpen += o; totClose += cl; totReady += rd; totNR += nr;
+        const segs = [];
+        if (nr > 0 || notReadyC >= 0) segs.push({ label: 'Not Ready', short: 'NR', value: nr, color: '#f97316' });
+        else segs.push({ label: 'Open', short: 'Open', value: o, color: '#ef4444' });
+        if (rd > 0 || readyC >= 0) segs.push({ label: 'Ready', short: 'Rdy', value: rd, color: '#f59e0b' });
+        segs.push({ label: 'Close', short: 'Close', value: cl, color: '#10b981' });
+        return { key: r[labelCol], label: r[labelCol], total: cl + (notReadyC >= 0 ? (nr + rd) : o), segments: segs };
+      });
+      const slices = notReadyC >= 0
+        ? [
+            { label: 'Close', value: totClose, color: '#10b981' },
+            { label: 'Not Ready', value: totNR, color: '#f97316' },
+            { label: 'Ready', value: totReady, color: '#f59e0b' },
+          ]
+        : [
+            { label: 'Close', value: totClose, color: '#10b981' },
+            { label: 'Open', value: totOpen, color: '#ef4444' },
+          ];
+      const totAll = slices.reduce((a, b) => a + b.value, 0);
+      const rate = totAll ? Math.round((totClose / totAll) * 100) : 0;
+      return QcCharts.renderDonut(`${ps.sheetName} — Genel Dağılım`, `Toplam ${totAll} kayıt`, slices, { centerTop: rate + '%', centerSub: 'KAPALI' })
+           + QcCharts.renderStackedBars(`${ps.sheetName} — Kişi / Birim Bazlı`, 'Excel özet tablosundan üretildi', barRows, {
+               legend: notReadyC >= 0
+                 ? [{ label: 'Not Ready', color: '#f97316' }, { label: 'Ready', color: '#f59e0b' }, { label: 'Close', color: '#10b981' }]
+                 : [{ label: 'Open', color: '#ef4444' }, { label: 'Close', color: '#10b981' }]
+             });
+    } else {
+      const valCol = numCols[0];
+      const slices = dataOnly.map((r, i) => ({
+        label: r[labelCol], value: Number(r[valCol]) || 0, color: QcCharts.PALETTE[i % QcCharts.PALETTE.length]
+      })).filter(s => s.value > 0);
+      const barRows = slices.map(s => ({
+        label: s.label, total: s.value, segments: [{ label: ps.headers[valCol], value: s.value, color: s.color }]
+      })).sort((a, b) => b.total - a.total);
+      return QcCharts.renderDonut(`${ps.sheetName} — Oran Grafiği`, ps.headers[valCol], slices)
+           + QcCharts.renderStackedBars(`${ps.sheetName} — Sıralı Dağılım`, ps.headers[valCol], barRows);
+    }
+  }
+
+  // Case 4: Standard Operational Table (Remark Tracking List, Finding Report, Drawing List, etc.)
+  let outHtml = '';
+  if (ps.stCol >= 0) {
+    const stMap = {};
+    for (const r of ps.rows) {
+      const raw = String(r[ps.stCol] || '').trim();
+      const info = classifyStatusVal(raw);
+      const key = raw || '(Boş)';
+      if (!stMap[key]) stMap[key] = { key, label: info.label, value: 0, color: info.color, bucket: info.bucket };
+      stMap[key].value++;
+    }
+    const slices = Object.values(stMap).sort((a, b) => b.value - a.value);
+    const total = ps.rows.length;
+    const closedTotal = slices.filter(s => s.bucket === 'close').reduce((a, b) => a + b.value, 0);
+    const pct = total ? Math.round((closedTotal / total) * 100) : 0;
+    outHtml += QcCharts.renderDonut(
+      `${ps.headers[ps.stCol]} Dağılımı`,
+      'Tabloyu filtrelemek için dilime veya etikete tıklayın',
+      slices,
+      { centerTop: pct + '%', centerSub: 'TAMAMLANDI', onSliceClickFn: 'setExcelStatusFilter', activeKey: xlsUi.statusFilter }
+    );
+  }
+
+  if (ps.grpCol >= 0) {
+    const gMap = {};
+    for (const r of ps.rows) {
+      const g = (r[ps.grpCol] || 'Belirtilmemiş').trim();
+      if (!gMap[g]) gMap[g] = { open: 0, warn: 0, close: 0, other: 0 };
+      if (ps.stCol >= 0) {
+        const b = classifyStatusVal(r[ps.stCol]).bucket;
+        if (b === 'open') gMap[g].open++;
+        else if (b === 'warn') gMap[g].warn++;
+        else if (b === 'close') gMap[g].close++;
+        else gMap[g].other++;
+      } else {
+        gMap[g].other++;
+      }
+    }
+    const barRows = Object.entries(gMap).map(([k, v]) => {
+      const total = v.open + v.warn + v.close + v.other;
+      const segs = ps.stCol >= 0
+        ? [
+            { label: 'Open', short: 'Açık', value: v.open, color: '#ef4444' },
+            { label: 'Ready/Devam', short: 'Bekl', value: v.warn, color: '#f59e0b' },
+            { label: 'Close', short: 'Kapalı', value: v.close, color: '#10b981' },
+            { label: 'Diğer', short: 'Diğer', value: v.other, color: '#af865e' },
+          ]
+        : [{ label: 'Kayıt', value: total, color: '#af865e' }];
+      return { key: k, label: k, total, segments: segs };
+    }).sort((a, b) => b.total - a.total);
+
+    outHtml += QcCharts.renderStackedBars(
+      `${ps.headers[ps.grpCol]} Bazlı Dağılım`,
+      'Filtrelemek için çubuğa tıklayın',
+      barRows,
+      {
+        onBarClickFn: 'clickExcelChartGroup',
+        activeKey: xlsUi.groupFilter,
+        legend: ps.stCol >= 0
+          ? [{ label: 'Open', color: '#ef4444' }, { label: 'Ready/Devam', color: '#f59e0b' }, { label: 'Close', color: '#10b981' }]
+          : [],
+      }
+    );
+  }
+  return outHtml;
+}
+
+function renderActiveExcelSheet(reAnalyze = true) {
   if (!activeExcelWorkbook || !activeExcelWorkbook.sheets[activeExcelSheetIdx]) return;
   const sheet = activeExcelWorkbook.sheets[activeExcelSheetIdx];
-  const rows = sheet.rows || [];
-  if (rows.length === 0) {
+  if (reAnalyze || !xlsUi.parsedSheet || xlsUi.parsedSheet.sheetName !== sheet.name) {
+    xlsUi.parsedSheet = analyzeExcelSheet(sheet);
+  }
+  const ps = xlsUi.parsedSheet;
+  const rows = ps.rows || [];
+
+  if (!rows.length) {
     document.getElementById('excelRowsContainer').innerHTML = '<div class="empty-state">Bu sayfa boş.</div>';
     document.getElementById('excelKpis').innerHTML = '';
+    document.getElementById('excelChartsGrid').innerHTML = '';
+    document.getElementById('excelStatusPills').innerHTML = '';
+    document.getElementById('excelPager').innerHTML = '';
     return;
   }
 
-  // Detect header row (first row with >= 3 non-empty cells)
-  let hdrIdx = 0;
-  for (let i = 0; i < Math.min(8, rows.length); i++) {
-    const filled = rows[i].filter(c => String(c || '').trim() !== '').length;
-    if (filled >= 3) { hdrIdx = i; break; }
+  // KPI Calculation (exact bucket tallies)
+  let openCnt = 0, warnCnt = 0, closedCnt = 0;
+  const statusCounts = {};
+  if (ps.stCol >= 0) {
+    for (const r of rows) {
+      const raw = String(r[ps.stCol] || '').trim() || '(Boş)';
+      const info = classifyStatusVal(raw);
+      if (info.bucket === 'open') openCnt++;
+      else if (info.bucket === 'warn') warnCnt++;
+      else if (info.bucket === 'close') closedCnt++;
+      if (!statusCounts[raw]) statusCounts[raw] = { raw, info, count: 0 };
+      statusCounts[raw].count++;
+    }
+  } else if (ps.matrixCols && ps.matrixCols.length >= 3) {
+    for (const r of rows) {
+      const joined = ps.matrixCols.map(c => r[c] || '').join(' ');
+      if (/açık|acik/i.test(joined)) openCnt++;
+      else if (/devam/i.test(joined)) warnCnt++;
+      else if (/kapat/i.test(joined)) closedCnt++;
+    }
   }
-  const headers = rows[hdrIdx];
-  const dataRows = rows.slice(hdrIdx + 1);
+  const rate = rows.length ? Math.round((closedCnt / rows.length) * 100) : 0;
 
-  // Detect status column
-  const stCol = headers.findIndex(h => /status|durum/i.test(h));
-  let openCnt = 0, closedCnt = 0;
-  for (const r of dataRows) {
-    const joined = stCol >= 0 ? String(r[stCol] || '') : r.join(' ');
-    if (/\bopen\b|açık|acik/i.test(joined)) openCnt++;
-    else if (/\bclose|kapatıldı|kapalı/i.test(joined)) closedCnt++;
-  }
   document.getElementById('excelKpis').innerHTML = `
-    <div class="kpi-card"><div class="kpi-label">Toplam Satır</div><div class="kpi-val blue">${dataRows.length}</div></div>
-    <div class="kpi-card"><div class="kpi-label">Open / Açık</div><div class="kpi-val danger">${openCnt}</div></div>
-    <div class="kpi-card"><div class="kpi-label">Closed / Kapalı</div><div class="kpi-val ok">${closedCnt}</div></div>
-    <div class="kpi-card"><div class="kpi-label">Sayfa</div><div class="kpi-val warn" style="font-size:15px;">${esc(sheet.name)}</div></div>
+    <div class="kpi-card k-gold"><div class="kpi-label">Toplam Kayıt</div><div class="kpi-val gold">${rows.length}</div></div>
+    <div class="kpi-card k-danger"><div class="kpi-label">Open / Açık</div><div class="kpi-val danger">${openCnt}</div></div>
+    <div class="kpi-card k-warn"><div class="kpi-label">Ready / Devam</div><div class="kpi-val warn">${warnCnt}</div></div>
+    <div class="kpi-card k-ok"><div class="kpi-label">Close / Kapalı</div><div class="kpi-val ok">${closedCnt}</div></div>
+    <div class="kpi-card k-blue"><div class="kpi-label">Tamamlanma</div><div class="kpi-val blue">${rate}%</div></div>
   `;
 
-  const q = normTR(document.getElementById('excelSearch').value);
-  const stFilter = document.getElementById('excelStatusFilter').value;
+  // Live Charts
+  const chartsEl = document.getElementById('excelChartsGrid');
+  const chartsHtml = buildExcelChartsHtml(ps);
+  chartsEl.innerHTML = chartsHtml;
+  chartsEl.style.display = (xlsUi.showCharts && chartsHtml) ? 'grid' : 'none';
 
-  const filtered = dataRows.filter(r => {
-    const rowText = r.join(' ');
-    if (q && !normTR(rowText).includes(q)) return false;
-    if (stFilter) {
-      const targetVal = stCol >= 0 ? String(r[stCol] || '') : rowText;
-      if (stFilter === 'OPEN' && !/\bopen\b|açık|acik/i.test(targetVal)) return false;
-      if (stFilter === 'CLOSED' && !/\bclose|kapatıldı|kapalı/i.test(targetVal)) return false;
+  // Quick Status Filter Pills
+  const pillsEl = document.getElementById('excelStatusPills');
+  const stVals = Object.values(statusCounts).sort((a, b) => b.count - a.count);
+  if (ps.stCol >= 0 && stVals.length >= 2 && stVals.length <= 12) {
+    pillsEl.innerHTML = `<button type="button" class="filter-pill ${xlsUi.statusFilter===''?'active':''}" onclick="setExcelStatusFilter('')">Tümü (${rows.length})</button>` +
+      stVals.map(sv => {
+        const cls = sv.info.bucket === 'open' ? 'p-open' : (sv.info.bucket === 'close' ? 'p-close' : (sv.info.bucket === 'warn' ? 'p-warn' : ''));
+        return `<button type="button" class="filter-pill ${cls} ${xlsUi.statusFilter===sv.raw?'active':''}" onclick="setExcelStatusFilter('${esc(sv.raw)}')">${esc(sv.info.label)} (${sv.count})</button>`;
+      }).join('');
+  } else {
+    pillsEl.innerHTML = '';
+  }
+
+  // Group Filter Dropdown
+  const grpSel = document.getElementById('excelGroupFilter');
+  if (ps.grpCol >= 0) {
+    const uniqG = [...new Set(rows.map(r => (r[ps.grpCol] || '').trim()).filter(Boolean))].sort((a, b) => a.localeCompare(b, 'tr'));
+    if (uniqG.length >= 2 && uniqG.length <= 80) {
+      grpSel.style.display = 'block';
+      grpSel.innerHTML = `<option value="">Tüm ${esc(ps.headers[ps.grpCol])} (${uniqG.length})</option>` +
+        uniqG.map(g => `<option value="${esc(g)}" ${xlsUi.groupFilter===g?'selected':''}>${esc(g)}</option>`).join('');
+    } else {
+      grpSel.style.display = 'none';
     }
+  } else {
+    grpSel.style.display = 'none';
+  }
+
+  // Filter rows
+  const q = normTR(document.getElementById('excelSearch').value);
+  let filtered = rows.filter(r => {
+    if (xlsUi.statusFilter && ps.stCol >= 0) {
+      const cellVal = String(r[ps.stCol] || '').trim() || '(Boş)';
+      if (cellVal !== xlsUi.statusFilter) return false;
+    }
+    if (xlsUi.groupFilter && ps.grpCol >= 0) {
+      if (String(r[ps.grpCol] || '').trim() !== xlsUi.groupFilter) return false;
+    }
+    if (q && !normTR(r.join(' ')).includes(q)) return false;
     return true;
   });
 
-  const shown = filtered.slice(0, 150);
+  // Sort rows
+  if (xlsUi.sortCol >= 0 && xlsUi.sortCol < ps.headers.length) {
+    const sc = xlsUi.sortCol, sd = xlsUi.sortDir;
+    filtered = filtered.slice().sort((a, b) => {
+      const av = String(a[sc] || ''), bv = String(b[sc] || '');
+      const an = Number(av), bn = Number(bv);
+      if (av !== '' && bv !== '' && Number.isFinite(an) && Number.isFinite(bn)) return (an - bn) * sd;
+      return av.localeCompare(bv, 'tr', { numeric: true }) * sd;
+    });
+  }
+  xlsUi.filteredRows = filtered;
+
+  // Reset button visibility
+  const hasFilter = !!(q || xlsUi.statusFilter || xlsUi.groupFilter || xlsUi.sortCol >= 0);
+  document.getElementById('excelResetFiltersBtn').style.display = hasFilter ? 'inline-flex' : 'none';
+
+  // Pagination
+  const pageSize = parseInt(document.getElementById('excelPageSize').value, 10) || 50;
+  const totalPages = Math.max(1, Math.ceil(filtered.length / pageSize));
+  if (xlsUi.page > totalPages) xlsUi.page = totalPages;
+  const startIdx = (xlsUi.page - 1) * pageSize;
+  const pageSlice = filtered.slice(startIdx, startIdx + pageSize);
+
   const container = document.getElementById('excelRowsContainer');
-  if (!shown.length) {
-    container.innerHTML = '<div class="empty-state" style="grid-column:1/-1;">Aramaya uygun satır bulunamadı.</div>';
+  const pagerEl = document.getElementById('excelPager');
+
+  if (!filtered.length) {
+    container.innerHTML = '<div class="empty-state">Seçilen filtreye uygun satır bulunamadı.</div>';
+    pagerEl.innerHTML = '';
     return;
   }
 
-  container.innerHTML = shown.map(r => {
-    const stVal = stCol >= 0 ? String(r[stCol] || '') : '';
-    const isOpen = /\bopen\b|açık|acik/i.test(stVal);
-    const isClose = /\bclose|kapatıldı|kapalı/i.test(stVal);
-    const pairs = [];
-    for (let c = 0; c < headers.length; c++) {
-      const h = (headers[c] || '').trim();
-      const v = (r[c] || '').trim();
-      if (!v) continue;
-      pairs.push(`<div style="font-size:12px;"><strong style="color:var(--text-muted);">${esc(h || ('Sütun ' + (c + 1)))}:</strong> <span style="color:var(--text);">${esc(v)}</span></div>`);
+  const renderCellHtml = (val, colIdx) => {
+    const v = String(val ?? '').trim();
+    if (!v) return '<span style="color:var(--text-dim);">-</span>';
+    if (colIdx === ps.stCol || (ps.matrixCols && ps.matrixCols.includes(colIdx))) {
+      const st = classifyStatusVal(v);
+      return `<span class="tag ${st.cls}">${esc(v)}</span>`;
     }
-    return `
-    <div class="item-card ${isOpen ? 'status-open' : (isClose ? 'status-close' : '')}">
-      ${stVal ? `<div class="item-card-top"><span style="font-size:11px;color:var(--text-dim);">${esc(r[0] || '')}</span><span class="tag ${isOpen ? 'tag-open' : (isClose ? 'tag-close' : 'tag-gray')}">${esc(stVal)}</span></div>` : ''}
-      ${pairs.join('')}
+    if (v.length > 90) return `<div class="cell-clamp" title="${esc(v)}">${esc(v)}</div>`;
+    return esc(v);
+  };
+
+  if (xlsUi.viewMode === 'table') {
+    const ths = ps.headers.map((h, ci) => {
+      const ico = xlsUi.sortCol === ci ? `<span class="sort-ico">${xlsUi.sortDir > 0 ? '▲' : '▼'}</span>` : '';
+      return `<th onclick="sortExcelBy(${ci})">${esc(h)}${ico}</th>`;
+    }).join('');
+
+    const trs = pageSlice.map((r, i) => {
+      const globalIdx = startIdx + i;
+      const stBucket = ps.stCol >= 0 ? classifyStatusVal(r[ps.stCol]).bucket : '';
+      const trCls = stBucket === 'open' ? 'tr-open' : (stBucket === 'close' ? 'tr-close' : (stBucket === 'warn' ? 'tr-warn' : ''));
+      const tds = ps.headers.map((h, ci) => {
+        const isShort = ci === 0 || ci === ps.stCol || /date|tarih|rev|no\.?$|deck|status|durum/i.test(h);
+        return `<td class="${isShort ? 'cell-nowrap' : ''}">${renderCellHtml(r[ci], ci)}</td>`;
+      }).join('');
+      return `<tr class="${trCls}" onclick="openExcelRowDetail(${globalIdx})">${tds}</tr>`;
+    }).join('');
+
+    container.innerHTML = `
+      <div class="excel-grid-wrap">
+        <table class="excel-grid">
+          <thead><tr>${ths}</tr></thead>
+          <tbody>${trs}</tbody>
+        </table>
+      </div>`;
+  } else {
+    container.innerHTML = `<div class="card-grid">` + pageSlice.map((r, i) => {
+      const globalIdx = startIdx + i;
+      const stVal = ps.stCol >= 0 ? String(r[ps.stCol] || '') : '';
+      const stInfo = ps.stCol >= 0 ? classifyStatusVal(stVal) : null;
+      const cardCls = stInfo ? (stInfo.bucket === 'open' ? 'status-open' : (stInfo.bucket === 'close' ? 'status-close' : (stInfo.bucket === 'warn' ? 'status-warn' : ''))) : '';
+      const pairs = ps.headers.map((h, c) => {
+        const v = String(r[c] || '').trim();
+        if (!v) return '';
+        return `<div style="font-size:12px;"><strong style="color:var(--accent-bright);">${esc(h)}:</strong> <span style="color:var(--text);">${esc(v)}</span></div>`;
+      }).filter(Boolean).join('');
+      return `<div class="item-card ${cardCls}" style="cursor:pointer;" onclick="openExcelRowDetail(${globalIdx})">
+        ${stVal ? `<div class="item-card-top"><span style="font-size:11.5px;font-weight:700;color:var(--text-muted);">${esc(r[0] || '')}</span><span class="tag ${stInfo.cls}">${esc(stVal)}</span></div>` : ''}
+        ${pairs}
+      </div>`;
+    }).join('') + `</div>`;
+  }
+
+  pagerEl.innerHTML = `
+    <span>Gösterilen: <strong>${startIdx + 1}–${Math.min(startIdx + pageSize, filtered.length)}</strong> / <strong>${filtered.length}</strong> satır (Satıra tıklayarak tam detayı görebilirsiniz)</span>
+    <div style="display:flex;gap:6px;align-items:center;">
+      <button type="button" class="btn btn-sm" ${xlsUi.page<=1?'disabled':''} onclick="gotoExcelPage(${xlsUi.page-1})">‹ Önceki</button>
+      <span>Sayfa <strong>${xlsUi.page}</strong> / ${totalPages}</span>
+      <button type="button" class="btn btn-sm" ${xlsUi.page>=totalPages?'disabled':''} onclick="gotoExcelPage(${xlsUi.page+1})">Sonraki ›</button>
     </div>`;
-  }).join('') + (filtered.length > 150 ? `<div class="empty-state" style="grid-column:1/-1;">İlk 150 / ${filtered.length} satır gösteriliyor. Daraltmak için arama kutusunu kullanın.</div>` : '');
 }
 
 async function clearOfflineCache() {
@@ -2432,7 +3144,7 @@ async function runConnectionDiag() {
   const lines = [];
   const log = (s) => { lines.push(s); out.textContent = lines.join('\n'); };
 
-  log('=== ICE68 QC SUITE v4.2 BAĞLANTI TANISI ===');
+  log('=== ICE68 QC SUITE v5.0 BAĞLANTI TANISI ===');
   log('Mod: ' + (session.offlineMode ? 'YEREL OFFLINE (Drive bağlı değil!)' : 'ONLINE'));
   log('Rol: ' + session.role);
   const url = (document.getElementById('setApiUrl').value || session.apiUrl || DEFAULT_API_URL || '').trim();

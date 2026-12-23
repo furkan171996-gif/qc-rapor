@@ -356,11 +356,11 @@ window.XlsxEngine = (function () {
   <fills count="7">
     <fill><patternFill patternType="none"/></fill>
     <fill><patternFill patternType="gray125"/></fill>
-    <fill><patternFill patternType="solid"><fgColor rgb="FFE5ECE9"/><bgColor indexed="64"/></patternFill></fill>
-    <fill><patternFill patternType="solid"><fgColor rgb="FF1F3A33"/><bgColor indexed="64"/></patternFill></fill>
+    <fill><patternFill patternType="solid"><fgColor rgb="FFF2ECE4"/><bgColor indexed="64"/></patternFill></fill>
+    <fill><patternFill patternType="solid"><fgColor rgb="FF202F51"/><bgColor indexed="64"/></patternFill></fill>
     <fill><patternFill patternType="solid"><fgColor rgb="FFFEE2E2"/><bgColor indexed="64"/></patternFill></fill>
     <fill><patternFill patternType="solid"><fgColor rgb="FFD1FAE5"/><bgColor indexed="64"/></patternFill></fill>
-    <fill><patternFill patternType="solid"><fgColor rgb="FFF3F6F5"/><bgColor indexed="64"/></patternFill></fill>
+    <fill><patternFill patternType="solid"><fgColor rgb="FFF8F5F0"/><bgColor indexed="64"/></patternFill></fill>
   </fills>
   <borders count="3">
     <border><left/><right/><top/><bottom/><diagonal/></border>
@@ -1025,6 +1025,50 @@ window.XlsxEngine = (function () {
     });
   }
 
+
+  // =========================================================================
+  // EXPORTER 5: GENERIC FILTERED TABLE EXPORT (.XLSX)
+  // =========================================================================
+  async function buildGenericTableXlsx({ title, sheetName, headers, rows }) {
+    const ss = [];
+    const S = (t) => { ss.push(String(t ?? '')); return ss.length - 1; };
+    const colCount = Math.max(1, headers.length);
+    const colWidths = headers.map((h, ci) => {
+      let maxL = Math.max(10, String(h || '').length + 4);
+      for (let i = 0; i < Math.min(rows.length, 40); i++) {
+        const l = String((rows[i] && rows[i][ci]) || '').length;
+        if (l > maxL) maxL = Math.min(54, l + 4);
+      }
+      return maxL;
+    });
+    const rowsXml = [];
+    const merges = [];
+    if (colCount > 1) merges.push(`A1:${colIdxToLetters(colCount - 1)}1`);
+    rowsXml.push(buildRow(1, mergedRowCells(1, 0, colCount - 1, 1, S(title || sheetName || 'Rapor')), 28));
+    rowsXml.push(buildRow(2, headers.map((h, i) => cellS(2, i, 5, S(h || ('Sütun ' + (i + 1))))), 26));
+    for (let i = 0; i < rows.length; i++) {
+      const r = 3 + i;
+      const row = rows[i] || [];
+      let maxLines = 1;
+      const cells = headers.map((_, ci) => {
+        const val = String(row[ci] ?? '');
+        const lines = Math.ceil(val.length / Math.max(12, colWidths[ci] - 2));
+        if (lines > maxLines) maxLines = Math.min(6, lines);
+        const low = val.trim().toLowerCase();
+        let st = 7;
+        if (/^(open|açık|acik|not ready)$/.test(low)) st = 12;
+        else if (/^(close|closed|kapatıldı|kapalı|kapali|\+)$/.test(low)) st = 13;
+        return cellS(r, ci, st, val ? S(val) : null);
+      });
+      rowsXml.push(buildRow(r, cells, Math.max(22, maxLines * 15 + 8)));
+    }
+    return assembleXlsx({
+      sheetName: String(sheetName || 'Filtreli Liste').slice(0, 30),
+      colWidths, rowsXml, merges, breaks: [], orientation: 'landscape', fitToWidth: 1,
+      drawingsXml: null, drawingRelsXml: null, mediaFiles: [], sharedStrings: ss,
+    });
+  }
+
   return {
     base64ToUint8,
     uint8ToBase64,
@@ -1033,5 +1077,6 @@ window.XlsxEngine = (function () {
     buildBoruXlsx,
     buildKKRemarkXlsx,
     buildRemarkListXlsx,
+    buildGenericTableXlsx,
   };
 })();

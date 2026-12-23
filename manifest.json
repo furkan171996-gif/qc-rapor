@@ -1,7 +1,7 @@
 {
-  "name": "ICE YACHT · Kapama Öncesi Kontrol Formu",
-  "short_name": "QC Rapor",
-  "description": "Offline mobil ve masaüstü tersane kalite kontrol ve Excel rapor üretici",
+  "name": "ICE YACHT · M/Y DAYS Kalite Kontrol Suite",
+  "short_name": "ICE68 QC",
+  "description": "M/Y DAYS Kalite Kontrol Formları, Remark Takip, Onaylı Çizimler ve Klas Survey Takip",
   "start_url": "./index.html",
   "scope": "./",
   "display": "standalone",

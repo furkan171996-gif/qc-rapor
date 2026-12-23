@@ -259,6 +259,7 @@ let forms = {
 
 let activePage = 'forms';
 let activeFormSub = 'archive';
+let activeQcSub = 'qc-remarks';
 let activeClassSub = 'plan';
 let dwgExplorer = {
   current: { rootId: '', folderId: '', folderName: 'Onaylı Çizimler', breadcrumbs: [{ id: '', name: 'Onaylı Çizimler' }], folders: [], files: [] },
@@ -442,7 +443,7 @@ async function syncDashboard(showMsg = false) {
       drawingsRoot: res.drawingsRoot || (res.drawings ? {
         rootId: '', folderId: '', folderName: 'Onaylı Çizimler (Eski Script v4.0)',
         breadcrumbs: [{ id: '', name: 'Onaylı Çizimler' }],
-        folders: (res.drawings.disciplines || []).map(d => ({ id: '', name: d + ' (Apps Script v5.2 gerekli)' })),
+        folders: (res.drawings.disciplines || []).map(d => ({ id: '', name: d + ' (Apps Script v5.3 gerekli)' })),
         files: res.drawings.files || [],
       } : { rootId: '', folderId: '', folderName: 'Onaylı Çizimler', breadcrumbs: [{id:'',name:'Onaylı Çizimler'}], folders: [], files: [] }),
       weeklyPlanFiles: res.weeklyPlanFiles || [],
@@ -460,7 +461,7 @@ async function syncDashboard(showMsg = false) {
     renderAllViews();
     setSaveBadge('ok', '● Senkron ' + nowHHMM());
     if (!res.drawingsRoot) {
-      showToast('⚠ Sunucu eski sürümde! Apps Script\'i v5.2 ile "Yeni sürüm" olarak dağıtın.');
+      showToast('⚠ Sunucu eski sürümde! Apps Script\'i v5.3 ile "Yeni sürüm" olarak dağıtın.');
     } else if (showMsg) {
       const fCnt = (res.drawingsRoot.folders || []).length;
       const flCnt = (res.drawingsRoot.files || []).length;
@@ -511,15 +512,21 @@ function switchFormSub(sub) {
   document.querySelectorAll('#page-forms .subview').forEach(v => v.classList.toggle('active', v.id === 'sub-' + sub));
 }
 
+function switchQcSub(qsub) {
+  activeQcSub = qsub;
+  document.querySelectorAll('.subtab[data-qsub]').forEach(b => b.classList.toggle('active', b.dataset.qsub === qsub));
+  document.querySelectorAll('#page-remarks .subview').forEach(v => v.classList.toggle('active', v.id === 'qsub-' + qsub));
+  closeExcelViewer();
+}
+
 function switchClassSub(csub) {
-  activeClassSub = csub;
-  document.querySelectorAll('.subtab[data-csub]').forEach(b => b.classList.toggle('active', b.dataset.csub === csub));
+  activeClassSub = csub === 'survey' ? 'survey' : 'plan';
+  document.querySelectorAll('.subtab[data-csub]').forEach(b => b.classList.toggle('active', b.dataset.csub === activeClassSub));
   const titles = {
     plan: '📘 Haftalık Klas Plan Onay (Finding Report) Dosyaları',
     survey: '⚓ Haftalık Saha Survey Remark (ABS Site Inspection) Dosyaları',
-    closure: '🏗️ Kapanan Alanlar Listesi (Interior & Technical Area)',
   };
-  document.getElementById('classSectionTitle').textContent = titles[csub];
+  document.getElementById('classSectionTitle').textContent = titles[activeClassSub];
   closeExcelViewer();
   renderClassFiles();
 }
@@ -1484,41 +1491,46 @@ async function publishKK(pushRemarks) {
 // =========================================================================
 // 12. ARCHIVE, QC REMARKS TRACKING, DRAWINGS & WEEKLY CLASS EXCEL VIEWER
 // =========================================================================
-function renderAllViews() {
-  renderArchive();
-  renderRemarks();
-  renderDrawings();
-  renderClassFiles();
-  renderKapPhotos();
-  renderKapChecklist();
-  renderBoruPhotos();
-  renderKKItems();
-
-  // Update tab counters
-  const allFormsCount = (serverData.publishedForms || []).length +
-    (serverData.driveForms.kapatma || []).length + (serverData.driveForms.boru || []).length + (serverData.driveForms.kk || []).length;
-  const openRemCount = (serverData.remarks || []).filter(r => !String(r.durum || '').toLowerCase().includes('close')).length;
-  document.getElementById('navCountForms').textContent = (serverData.publishedForms || []).length || allFormsCount;
-  document.getElementById('navCountRemarks').textContent = openRemCount;
-  const _dr = dwgExplorer.current || serverData.drawingsRoot || { folders: [], files: [] };
-  document.getElementById('navCountDrawings').textContent = (_dr.folders || []).length + (_dr.files || []).length;
-  document.getElementById('navCountClass').textContent = (serverData.weeklyPlanFiles || []).length + (serverData.weeklySurveyFiles || []).length + (serverData.closureFiles || []).length;
+function isQcTrackingExcelName(name) {
+  const n = normTR(name || '');
+  return n.includes('takip') || n.includes('tracking') || n.includes('remark list') || n.includes('remark_list');
 }
 
-function renderArchive() {
-  const q = normTR(document.getElementById('archSearch').value);
-  const tFilter = document.getElementById('archType').value;
+function getQcTrackingExcelFiles() {
+  const seen = new Set();
+  const out = [];
+  const pushIfTracking = (item) => {
+    if (!item || !item.id || seen.has(item.id)) return;
+    if (!isQcTrackingExcelName(item.name)) return;
+    seen.add(item.id);
+    out.push(item);
+  };
+  for (const pf of (serverData.publishedForms || [])) {
+    if (isQcTrackingExcelName(pf.dosyaAdi) || isQcTrackingExcelName(pf.lokasyon) || pf.formTipi === 'QC Takip') {
+      if (pf.driveFileId && !seen.has(pf.driveFileId)) {
+        seen.add(pf.driveFileId);
+        out.push({ id: pf.driveFileId, name: pf.dosyaAdi || pf.lokasyon, size: 0, updatedAt: pf.tarih || '' });
+      }
+    }
+  }
+  for (const f of (serverData.driveForms.kk || [])) pushIfTracking(f);
+  for (const f of (serverData.driveForms.kapatma || [])) pushIfTracking(f);
+  for (const f of (serverData.driveForms.boru || [])) pushIfTracking(f);
+  out.sort((a, b) => String(b.updatedAt || '').localeCompare(String(a.updatedAt || '')));
+  return out;
+}
 
-  // Combine Published_Forms sheet metadata + any manually dropped Drive files
+function getIndividualFormItems() {
   const seenIds = new Set();
   const list = [];
   for (const pf of (serverData.publishedForms || [])) {
+    if (isQcTrackingExcelName(pf.dosyaAdi) || isQcTrackingExcelName(pf.lokasyon) || pf.formTipi === 'QC Takip') continue;
     seenIds.add(pf.driveFileId);
     list.push(pf);
   }
   const addManual = (arr, formTipi) => {
     for (const f of (arr || [])) {
-      if (seenIds.has(f.id)) continue;
+      if (seenIds.has(f.id) || isQcTrackingExcelName(f.name)) continue;
       list.push({
         id: f.id, tarih: (f.updatedAt || '').slice(0, 10), formTipi,
         raporNo: '', lokasyon: f.name.replace(/\.xlsx$/i, ''), konu: 'Drive klasörüne yüklendi',
@@ -1529,6 +1541,38 @@ function renderArchive() {
   addManual(serverData.driveForms.kapatma, 'Kapatma');
   addManual(serverData.driveForms.boru, 'Boru Devre');
   addManual(serverData.driveForms.kk, 'KK Raporu');
+  return list;
+}
+
+function renderAllViews() {
+  renderArchive();
+  renderQcTrackingFiles();
+  renderClosureFiles();
+  renderRemarks();
+  renderDrawings();
+  renderClassFiles();
+  renderKapPhotos();
+  renderKapChecklist();
+  renderBoruPhotos();
+  renderKKItems();
+
+  // Update tab counters accurately
+  const indivForms = getIndividualFormItems();
+  const qcExcelFiles = getQcTrackingExcelFiles();
+  const closureCount = (serverData.closureFiles || []).length;
+  const openRemCount = (serverData.remarks || []).filter(r => !String(r.durum || '').toLowerCase().includes('close')).length;
+
+  document.getElementById('navCountForms').textContent = indivForms.length;
+  document.getElementById('navCountRemarks').textContent = openRemCount + qcExcelFiles.length + closureCount;
+  const _dr = dwgExplorer.current || serverData.drawingsRoot || { folders: [], files: [] };
+  document.getElementById('navCountDrawings').textContent = (_dr.folders || []).length + (_dr.files || []).length;
+  document.getElementById('navCountClass').textContent = (serverData.weeklyPlanFiles || []).length + (serverData.weeklySurveyFiles || []).length;
+}
+
+function renderArchive() {
+  const q = normTR(document.getElementById('archSearch').value);
+  const tFilter = document.getElementById('archType').value;
+  const list = getIndividualFormItems();
 
   const filtered = list.filter(x => {
     if (tFilter && x.formTipi !== tFilter) return false;
@@ -1561,6 +1605,171 @@ function renderArchive() {
 }
 
 // --- QC REMARKS ---
+function renderQcTrackingFiles() {
+  const files = getQcTrackingExcelFiles();
+  const el = document.getElementById('qcTrackingFileList');
+  if (!el) return;
+  if (!files.length) {
+    el.innerHTML = '<div class="empty-state" style="grid-column:1/-1;">Henüz yüklü QC Remark Takip Excel dosyası yok. Yukarıdan <strong>⬆ Takip Excel Yükle</strong> ile ekleyebilir veya Drive\'daki <strong>04_KK_Remark_Raporlari</strong> klasörüne bırakabilirsiniz.</div>';
+    return;
+  }
+  el.innerHTML = files.map(f => `
+    <div class="item-card">
+      <div class="item-card-top">
+        <div class="item-card-title">📊 ${esc(f.name)}</div>
+        <span class="tag tag-gold">QC Takip</span>
+      </div>
+      <div class="item-card-meta">
+        ${f.updatedAt ? `<span>📅 ${esc(String(f.updatedAt).slice(0, 10))}</span>` : ''}
+        ${f.size ? `<span>${fmtSize(f.size)}</span>` : ''}
+      </div>
+      <div class="item-card-actions">
+        <button type="button" class="btn btn-primary btn-sm" onclick="openClassExcel('${esc(f.id)}','${esc(f.name)}','qcExcelViewerHost')">👁 Tabloyu &amp; Grafikleri İncele</button>
+        <button type="button" class="btn btn-blue btn-sm admin-only" onclick="importQcExcelToLive('${esc(f.id)}','${esc(f.name)}')" title="Bu Excel'deki remarkları Canlı Takip Listesine aktar">📥 Canlı Listeye Aktar</button>
+        <button type="button" class="btn btn-sm" onclick="downloadDriveFile('${esc(f.id)}','${esc(f.name)}')">⬇ İndir</button>
+        <button type="button" class="btn btn-sm btn-danger admin-only" onclick="deleteRemoteFile('${esc(f.id)}')">🗑</button>
+      </div>
+    </div>`).join('');
+}
+
+async function uploadQcTrackingExcel(ev) {
+  const f = ev.target.files[0];
+  if (!f) return;
+  setBusy(true, 'QC Remark Takip Excel Drive\'a yükleniyor...');
+  try {
+    const buf = new Uint8Array(await f.arrayBuffer());
+    const finalName = isQcTrackingExcelName(f.name) ? f.name : ('QC_Remark_Takip_' + f.name);
+    await apiCall('publishForm', {
+      formTipi: 'KK Raporu',
+      tarih: fmtDateTR(todayIso()),
+      raporNo: 'TAKİP',
+      lokasyon: finalName.replace(/\.xlsx$/i, ''),
+      konu: 'QC Remark Takip Listesi',
+      fileName: finalName,
+      fileBase64: XlsxEngine.uint8ToBase64(buf),
+      ozet: 'QC Remark Takip Excel',
+    });
+    await syncDashboard(false);
+    showToast('Takip Excel dosyası yüklendi!');
+  } catch (err) { alert('Yükleme hatası: ' + err.message); }
+  finally { setBusy(false); ev.target.value = ''; }
+}
+
+async function importQcExcelToLive(fileId, fileName) {
+  if (!confirm(`"${fileName}" içindeki remark kayıtları Canlı QC Remark Takip Listesine (Google Sheets) aktarılsın mı?\n(Aynı Remark No zaten varsa tekrar eklenmez.)`)) return;
+  setBusy(true, 'Excel okunuyor ve kayıtlar hazırlanıyor...');
+  try {
+    const { blob } = await fetchDriveFileBlob(fileId, fileName, 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet');
+    const parsed = await XlsxEngine.parseXlsxBuffer(await blob.arrayBuffer());
+    if (!parsed.sheets.length) throw new Error('Excel içinde sayfa bulunamadı.');
+    const ps = analyzeExcelSheet(parsed.sheets[0]);
+    const h = ps.headers;
+    const findCol = (rx) => h.findIndex(x => rx.test(x));
+    const cRapor = findCol(/rapor\s*no/i);
+    const cRemNo = findCol(/remark\s*no/i);
+    const cDept  = findCol(/departman/i);
+    const cDesc  = findCol(/açıklama|aciklama|description|remark$/i);
+    const cDate  = findCol(/yazılma|yazilma|issue\s*date|^date$/i);
+    const cClose = findCol(/kapama|closure|complet/i);
+    const cLoc   = findCol(/lokasyon|mahal|location/i);
+    const cStat  = ps.stCol;
+    const cNot   = findCol(/^not$|^notlar$|notes/i);
+
+    if (cDesc < 0) throw new Error('Excel içinde "Açıklama" sütunu bulunamadı.');
+
+    const existingRemNos = new Set((serverData.remarks || []).map(r => String(r.remarkNo || '').trim().toUpperCase()).filter(Boolean));
+    const toImport = [];
+    for (const r of ps.rows) {
+      const desc = String(r[cDesc] || '').trim();
+      if (!desc) continue;
+      const remNo = cRemNo >= 0 ? String(r[cRemNo] || '').trim() : '';
+      if (remNo && existingRemNos.has(remNo.toUpperCase())) continue;
+      if (remNo) existingRemNos.add(remNo.toUpperCase());
+      const stRaw = cStat >= 0 ? String(r[cStat] || '').trim() : 'Open';
+      const isCl = /close|kapal/i.test(stRaw);
+      toImport.push({
+        raporNo: cRapor >= 0 ? String(r[cRapor] || '').trim() : '',
+        remarkNo: remNo,
+        departman: cDept >= 0 ? (String(r[cDept] || '').trim() || 'Üretim') : 'Üretim',
+        aciklama: desc,
+        yazilmaTarihi: cDate >= 0 ? String(r[cDate] || '').trim() : '',
+        kapamaTarihi: cClose >= 0 ? String(r[cClose] || '').trim() : '',
+        lokasyon: cLoc >= 0 ? String(r[cLoc] || '').trim() : '',
+        durum: isCl ? 'Close' : 'Open',
+        notText: cNot >= 0 ? String(r[cNot] || '').trim() : '',
+        kaynakForm: fileName,
+      });
+    }
+
+    if (!toImport.length) {
+      showToast('Aktarılacak yeni remark bulunamadı (tümü zaten canlı listede mevcut).');
+      return;
+    }
+
+    if (session.offlineMode || !session.apiUrl) {
+      for (const it of toImport) serverData.remarks.push(Object.assign({ id: 'IMP_' + Date.now() + Math.random(), siraNo: serverData.remarks.length + 1 }, it));
+      await dbPut('kv', { k: 'cachedDashboard', data: serverData, ts: Date.now() });
+      renderAllViews();
+      showToast(`${toImport.length} remark yerel listeye aktarıldı!`);
+      return;
+    }
+
+    for (let i = 0; i < toImport.length; i += 20) {
+      document.getElementById('busyText').textContent = `Canlı listeye aktarılıyor (${Math.min(i + 20, toImport.length)} / ${toImport.length})...`;
+      await apiCall('addRemarks', { items: toImport.slice(i, i + 20) });
+    }
+    await syncDashboard(false);
+    showToast(`${toImport.length} remark Canlı QC Takip Listesine aktarıldı!`);
+  } catch (err) {
+    alert('Aktarım hatası: ' + err.message);
+  } finally { setBusy(false); }
+}
+
+function renderClosureFiles() {
+  const files = serverData.closureFiles || [];
+  const el = document.getElementById('closureFileList');
+  if (!el) return;
+  if (!files.length) {
+    el.innerHTML = '<div class="empty-state" style="grid-column:1/-1;">Henüz yüklü Kapanan Alanlar Listesi yok. Yukarıdan <strong>⬆ Kapanan Alanlar Excel Yükle</strong> ile ekleyebilir veya Drive\'daki <strong>07_Kapanan_Alanlar_Listesi</strong> klasörüne bırakabilirsiniz.</div>';
+    return;
+  }
+  el.innerHTML = files.map(f => `
+    <div class="item-card">
+      <div class="item-card-top">
+        <div class="item-card-title">🏗️ ${esc(f.name)}</div>
+        <span class="tag tag-blue">Kapanan Alanlar</span>
+      </div>
+      <div class="item-card-meta">
+        <span>📅 ${esc((f.updatedAt || '').slice(0, 10))}</span>
+        <span>${fmtSize(f.size)}</span>
+      </div>
+      <div class="item-card-actions">
+        <button type="button" class="btn btn-primary btn-sm" onclick="openClassExcel('${esc(f.id)}','${esc(f.name)}','closureExcelViewerHost')">👁 Tabloyu &amp; Grafikleri İncele</button>
+        <button type="button" class="btn btn-sm" onclick="downloadDriveFile('${esc(f.id)}','${esc(f.name)}')">⬇ İndir</button>
+        <button type="button" class="btn btn-sm btn-danger admin-only" onclick="deleteRemoteFile('${esc(f.id)}')">🗑</button>
+      </div>
+    </div>`).join('');
+}
+
+async function uploadClosureExcel(ev) {
+  const f = ev.target.files[0];
+  if (!f) return;
+  setBusy(true, 'Kapanan Alanlar Excel Drive\'a yükleniyor...');
+  try {
+    const buf = new Uint8Array(await f.arrayBuffer());
+    await apiCall('uploadFile', {
+      target: 'closureList',
+      fileName: f.name,
+      mimeType: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
+      fileBase64: XlsxEngine.uint8ToBase64(buf),
+    });
+    await syncDashboard(false);
+    showToast('Kapanan Alanlar Listesi yüklendi!');
+  } catch (err) { alert('Yükleme hatası: ' + err.message); }
+  finally { setBusy(false); ev.target.value = ''; }
+}
+
+
 function toggleQuickRemarkBox() {
   const b = document.getElementById('quickRemarkBox');
   b.style.display = b.style.display === 'none' ? 'block' : 'none';
@@ -2204,9 +2413,7 @@ function downloadViewerFile() {
 
 // --- WEEKLY CLASS PLAN APPROVAL / SITE SURVEY / CLOSURE LIST EXCEL VIEWER ---
 function getActiveClassFiles() {
-  if (activeClassSub === 'plan') return serverData.weeklyPlanFiles || [];
-  if (activeClassSub === 'survey') return serverData.weeklySurveyFiles || [];
-  return serverData.closureFiles || [];
+  return activeClassSub === 'survey' ? (serverData.weeklySurveyFiles || []) : (serverData.weeklyPlanFiles || []);
 }
 
 function renderClassFiles() {
@@ -2226,7 +2433,7 @@ function renderClassFiles() {
         <span>${fmtSize(f.size)}</span>
       </div>
       <div class="item-card-actions">
-        <button type="button" class="btn btn-primary btn-sm" onclick="openClassExcel('${esc(f.id)}','${esc(f.name)}')">👁 Tabloyu İncele</button>
+        <button type="button" class="btn btn-primary btn-sm" onclick="openClassExcel('${esc(f.id)}','${esc(f.name)}','classExcelViewerHost')">👁 Tabloyu &amp; Grafikleri İncele</button>
         <button type="button" class="btn btn-sm" onclick="downloadDriveFile('${esc(f.id)}','${esc(f.name)}')">⬇ İndir</button>
         <button type="button" class="btn btn-sm btn-danger admin-only" onclick="deleteRemoteFile('${esc(f.id)}')">🗑</button>
       </div>
@@ -2236,12 +2443,12 @@ function renderClassFiles() {
 async function uploadWeeklyExcel(ev) {
   const f = ev.target.files[0];
   if (!f) return;
-  const targetMap = { plan: 'weeklyPlan', survey: 'weeklySurvey', closure: 'closureList' };
+  const target = activeClassSub === 'survey' ? 'weeklySurvey' : 'weeklyPlan';
   setBusy(true, 'Haftalık Excel Drive\'a yükleniyor...');
   try {
     const buf = new Uint8Array(await f.arrayBuffer());
     await apiCall('uploadFile', {
-      target: targetMap[activeClassSub],
+      target: target,
       fileName: f.name,
       mimeType: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
       fileBase64: XlsxEngine.uint8ToBase64(buf),
@@ -2252,7 +2459,7 @@ async function uploadWeeklyExcel(ev) {
   finally { setBusy(false); ev.target.value = ''; }
 }
 
-async function openClassExcel(fileId, fileName) {
+async function openClassExcel(fileId, fileName, hostId = 'classExcelViewerHost') {
   setBusy(true, 'Excel okunuyor...');
   try {
     const { blob, name } = await fetchDriveFileBlob(fileId, fileName, 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet');
@@ -2260,12 +2467,12 @@ async function openClassExcel(fileId, fileName) {
     activeExcelWorkbook = parsed;
     activeExcelSheetIdx = 0;
     activeExcelFileMeta = { blob, name };
-    showExcelViewer(name);
+    showExcelViewer(name, hostId);
   } catch (err) { alert('Excel okunamadı: ' + err.message); }
   finally { setBusy(false); }
 }
 
-async function previewLocalExcel(ev) {
+async function previewLocalExcel(ev, hostId = 'classExcelViewerHost') {
   const f = ev.target.files[0];
   if (!f) return;
   setBusy(true, 'Excel okunuyor...');
@@ -2274,7 +2481,7 @@ async function previewLocalExcel(ev) {
     activeExcelWorkbook = parsed;
     activeExcelSheetIdx = 0;
     activeExcelFileMeta = { blob: f, name: f.name };
-    showExcelViewer(f.name);
+    showExcelViewer(f.name, hostId);
   } catch (err) { alert('Excel okunamadı: ' + err.message); }
   finally { setBusy(false); ev.target.value = ''; }
 }
@@ -2395,9 +2602,14 @@ async function exportFilteredClassExcel() {
   } finally { setBusy(false); }
 }
 
-function showExcelViewer(title) {
+function showExcelViewer(title, hostId = 'classExcelViewerHost') {
+  const panel = document.getElementById('excelViewerPanel');
+  const host = document.getElementById(hostId) || document.getElementById('classExcelViewerHost');
+  if (panel && host && panel.parentElement !== host) {
+    host.appendChild(panel);
+  }
   document.getElementById('excelViewerTitle').textContent = '📊 ' + title;
-  document.getElementById('excelViewerPanel').style.display = 'block';
+  panel.style.display = 'block';
   document.getElementById('excelSearch').value = '';
   xlsUi.statusFilter = '';
   xlsUi.groupFilter = '';
@@ -2480,9 +2692,11 @@ function analyzeExcelSheet(sheet) {
   const headers = activeCols.map((c, idx) => {
     const h = String((rawRows[hdrIdx] && rawRows[hdrIdx][c]) || '').trim();
     if (h) return h;
-    // Smart fallback for unnamed date column next to SURVEYOR CONTROL
+    // Smart fallback for unnamed columns (Surveyor Control Date & QC Remark Lokasyon)
     const prev = idx > 0 ? String((rawRows[hdrIdx] && rawRows[hdrIdx][activeCols[idx - 1]]) || '') : '';
+    const next = idx + 1 < activeCols.length ? String((rawRows[hdrIdx] && rawRows[hdrIdx][activeCols[idx + 1]]) || '') : '';
     if (/surveyor\s*control/i.test(prev)) return 'CONTROL DATE';
+    if (/kapama\s*tarihi/i.test(prev) || /fotoğraf|fotograf/i.test(next)) return 'Lokasyon';
     return 'Sütun ' + (idx + 1);
   });
 
@@ -2497,21 +2711,28 @@ function analyzeExcelSheet(sheet) {
   // Detect Closure Matrix (ICE68 Interior / Technical Area: multiple bulkhead/ceiling/floor columns)
   const matrixCols = headers.map((h, i) => /bulkhead|ceiling|floor/i.test(h) ? i : -1).filter(i => i >= 0);
 
-  // Detect best Group column (Person, Discipline, Deck, Type, Dept, Category)
+  // Detect best Group column (prefer one with >= 2 distinct values so charts are always meaningful!)
   const grpPatterns = [
     /related\s*person|sorumlu/i,
     /wbs\s*discipline|disiplin/i,
     /^deck$/i,
     /departman/i,
+    /lokasyon|mahal/i,
     /finding\s*type/i,
     /durum\s*kategorisi|kategori/i,
     /reviewer/i,
   ];
   let grpCol = -1;
+  let fallbackGrpCol = -1;
   for (const pat of grpPatterns) {
     const found = headers.findIndex((h, i) => i !== stCol && pat.test(h));
-    if (found >= 0) { grpCol = found; break; }
+    if (found >= 0) {
+      if (fallbackGrpCol < 0) fallbackGrpCol = found;
+      const uniq = new Set(rows.map(r => String(r[found] || '').trim()).filter(Boolean));
+      if (uniq.size >= 2) { grpCol = found; break; }
+    }
   }
+  if (grpCol < 0) grpCol = fallbackGrpCol;
 
   // Detect Time-Series Trend sheet (rows labeled Open / Close / Total across columns OR columns Open / Close / Total)
   let trendPoints = null;
@@ -3144,7 +3365,7 @@ async function runConnectionDiag() {
   const lines = [];
   const log = (s) => { lines.push(s); out.textContent = lines.join('\n'); };
 
-  log('=== ICE68 QC SUITE v5.2 BAĞLANTI TANISI ===');
+  log('=== ICE68 QC SUITE v5.3 BAĞLANTI TANISI ===');
   log('Mod: ' + (session.offlineMode ? 'YEREL OFFLINE (Drive bağlı değil!)' : 'ONLINE'));
   log('Rol: ' + session.role);
   const url = (document.getElementById('setApiUrl').value || session.apiUrl || DEFAULT_API_URL || '').trim();
@@ -3202,7 +3423,7 @@ window.__QC_APP_LOADED = true;
 async function boot() {
   const stEl = document.getElementById('loginBootStatus');
   if (stEl) {
-    stEl.textContent = '● v5.2 Hazır';
+    stEl.textContent = '● v5.3 Hazır';
     stEl.style.color = '#34d399';
     stEl.style.borderColor = 'rgba(16,185,129,0.45)';
   }

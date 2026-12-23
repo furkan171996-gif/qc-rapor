@@ -1,4 +1,4 @@
-const CACHE_NAME = 'iceyacht-qc-suite-v5.2';
+const CACHE_NAME = 'iceyacht-qc-suite-v5.3';
 const ASSETS = [
   './',
   './index.html',

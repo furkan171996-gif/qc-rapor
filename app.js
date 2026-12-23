@@ -229,7 +229,6 @@ let session = {
   apiUrl: '',
   pin: '',
   role: 'viewer', // 'viewer' | 'admin'
-  offlineMode: false,
 };
 
 let serverData = {
@@ -293,8 +292,8 @@ function normalizeApiUrl(rawUrl) {
 }
 
 async function apiCall(action, payload = {}) {
-  if (session.offlineMode || !session.apiUrl) {
-    throw new Error('Sunucu bağlantısı yok (Yerel Offline Mod).');
+  if (!session.apiUrl) {
+    throw new Error('Sunucu bağlantı adresi (config.js) yapılandırılmamış.');
   }
   const cleanUrl = normalizeApiUrl(session.apiUrl);
   let resp;
@@ -346,14 +345,12 @@ function applyRoleUI() {
   document.body.classList.toggle('role-viewer', !isAdmin);
 
   const badge = document.getElementById('roleBadge');
-  badge.textContent = isAdmin ? (session.offlineMode ? 'YÖNETİCİ (YEREL)' : 'YÖNETİCİ') : 'İZLEYİCİ (SALT OKUNUR)';
+  badge.textContent = isAdmin ? 'YÖNETİCİ' : 'İZLEYİCİ (SALT OKUNUR)';
   badge.className = 'role-badge ' + (isAdmin ? 'admin' : 'viewer');
 
   document.getElementById('setRoleDisplay').value = isAdmin ? 'Yönetici (Tam Yetki · Form Yazma / Yayınlama / Remark Kapatma)' : 'İzleyici (Salt Okunur · Görüntüleme & İndirme)';
-  document.getElementById('setConnDisplay').value = session.offlineMode ? 'Yerel Offline Mod (Sunucu Bağlı Değil)' : 'Google Drive & Sheets Bağlı';
+  document.getElementById('setConnDisplay').value = session.apiUrl ? 'Google Drive & Sheets Bağlı' : 'Bağlantı Yapılandırılmamış';
   document.getElementById('setApiUrl').value = session.apiUrl || DEFAULT_API_URL || '';
-  const ob = document.getElementById('offlineWarnBanner');
-  if (ob) ob.style.display = (session.offlineMode || !session.apiUrl) ? 'flex' : 'none';
 
   if (!isAdmin && activeFormSub !== 'archive') {
     switchFormSub('archive');
@@ -364,18 +361,18 @@ function applyRoleUI() {
 }
 
 async function handleLogin() {
-  const url = (document.getElementById('loginApiUrl').value || DEFAULT_API_URL || '').trim();
+  const url = (DEFAULT_API_URL || session.apiUrl || '').trim();
   const pin = document.getElementById('loginPin').value.trim();
   const errEl = document.getElementById('loginErr');
   errEl.classList.remove('show');
 
   if (!url) {
-    errEl.textContent = 'Lütfen Google Apps Script Web App URL adresini girin (veya alttaki Yerel Mod ile deneyin).';
+    errEl.textContent = 'Sunucu bağlantı adresi (config.js) yapılandırılmamış. Yönetici ile iletişime geçin.';
     errEl.classList.add('show');
     return;
   }
   if (!pin) {
-    errEl.textContent = 'Lütfen Tersane Giriş Kodu veya Yönetici Şifresi girin.';
+    errEl.textContent = 'Lütfen giriş kodunuzu yazın.';
     errEl.classList.add('show');
     return;
   }
@@ -384,7 +381,6 @@ async function handleLogin() {
   try {
     session.apiUrl = url;
     session.pin = pin;
-    session.offlineMode = false;
     const res = await apiCall('auth');
     session.role = res.role;
     localStorage.setItem('ice68_session', JSON.stringify(session));
@@ -400,39 +396,9 @@ async function handleLogin() {
   }
 }
 
-function enterOfflineAdminDemo() {
-  session.offlineMode = true;
-  session.role = 'admin';
-  session.pin = '';
-  localStorage.setItem('ice68_session', JSON.stringify(session));
-  document.getElementById('loginGate').classList.add('hidden');
-  applyRoleUI();
-  setSaveBadge('ok', '● Yerel Kayıt Aktif');
-  showToast('Yerel Offline Yönetici modunda açıldı (tüm Excel exportları çalışır).');
-}
-
-function syncLoginUrlVisibility() {
-  const wrap = document.getElementById('loginUrlFieldWrap');
-  const adv = document.getElementById('loginAdvancedBox');
-  const urlVal = (DEFAULT_API_URL || session.apiUrl || '').trim();
-  if (wrap) wrap.style.display = urlVal ? 'none' : 'flex';
-  if (adv) adv.style.display = 'none';
-}
-
-function toggleLoginAdvanced() {
-  const wrap = document.getElementById('loginUrlFieldWrap');
-  const adv = document.getElementById('loginAdvancedBox');
-  if (!adv) return;
-  const open = adv.style.display === 'none';
-  adv.style.display = open ? 'flex' : 'none';
-  if (wrap) wrap.style.display = open ? 'flex' : ((DEFAULT_API_URL || session.apiUrl) ? 'none' : 'flex');
-}
-
 function openRoleSwitch() {
-  document.getElementById('loginApiUrl').value = DEFAULT_API_URL || session.apiUrl || '';
   document.getElementById('loginPin').value = '';
   document.getElementById('loginErr').classList.remove('show');
-  syncLoginUrlVisibility();
   document.getElementById('loginGate').classList.remove('hidden');
   setTimeout(() => document.getElementById('loginPin')?.focus(), 60);
 }
@@ -441,7 +407,6 @@ async function saveSettingsUrl() {
   const newUrl = document.getElementById('setApiUrl').value.trim();
   if (!newUrl) return showToast('Geçerli bir URL girin.');
   session.apiUrl = newUrl;
-  session.offlineMode = false;
   localStorage.setItem('ice68_session', JSON.stringify(session));
   if (!session.pin) {
     openRoleSwitch();
@@ -451,7 +416,7 @@ async function saveSettingsUrl() {
 }
 
 async function syncDashboard(showMsg = false) {
-  if (session.offlineMode || !session.apiUrl) {
+  if (!session.apiUrl) {
     renderAllViews();
     return;
   }
@@ -465,7 +430,7 @@ async function syncDashboard(showMsg = false) {
       drawingsRoot: res.drawingsRoot || (res.drawings ? {
         rootId: '', folderId: '', folderName: 'Onaylı Çizimler (Eski Script v4.0)',
         breadcrumbs: [{ id: '', name: 'Onaylı Çizimler' }],
-        folders: (res.drawings.disciplines || []).map(d => ({ id: '', name: d + ' (Apps Script v5.4 gerekli)' })),
+        folders: (res.drawings.disciplines || []).map(d => ({ id: '', name: d + ' (Apps Script v5.6 gerekli)' })),
         files: res.drawings.files || [],
       } : { rootId: '', folderId: '', folderName: 'Onaylı Çizimler', breadcrumbs: [{id:'',name:'Onaylı Çizimler'}], folders: [], files: [] }),
       weeklyPlanFiles: res.weeklyPlanFiles || [],
@@ -483,7 +448,7 @@ async function syncDashboard(showMsg = false) {
     renderAllViews();
     setSaveBadge('ok', '● Senkron ' + nowHHMM());
     if (!res.drawingsRoot) {
-      showToast('⚠ Sunucu eski sürümde! Apps Script\'i v5.4 ile "Yeni sürüm" olarak dağıtın.');
+      showToast('⚠ Sunucu eski sürümde! Apps Script\'i v5.6 ile "Yeni sürüm" olarak dağıtın.');
     } else if (showMsg) {
       const fCnt = (res.drawingsRoot.folders || []).length;
       const flCnt = (res.drawingsRoot.files || []).length;
@@ -1106,15 +1071,7 @@ async function publishKapatma(alsoPushRemarks) {
       });
     }
 
-    if (session.offlineMode || !session.apiUrl) {
-      for (const rm of remarkPayload) {
-        serverData.remarks.push(Object.assign({ id: 'LOC_' + Date.now() + '_' + Math.random().toString(36).slice(2, 5), siraNo: serverData.remarks.length + 1 }, rm));
-      }
-      await dbPut('kv', { k: 'cachedDashboard', data: serverData, ts: Date.now() });
-      renderAllViews();
-      showToast(`Yerel mod: Excel indirildi ve ${remarkPayload.length} remark yerel takip listesine eklendi.`);
-      return;
-    }
+    if (!session.apiUrl) throw new Error('Sunucu bağlantısı yapılandırılmamış.');
 
     await apiCall('publishForm', {
       formTipi: 'Kapatma',
@@ -1262,21 +1219,7 @@ async function publishBoru(pushIfNc) {
     downloadBlob(new Blob([bytes], { type: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet' }), fname);
 
     const isNc = meta.result.includes('Uygun Değil');
-    if (session.offlineMode || !session.apiUrl) {
-      if (pushIfNc && isNc) {
-        serverData.remarks.push({
-          id: 'LOC_' + Date.now(), siraNo: serverData.remarks.length + 1,
-          raporNo: meta.reportNo || 'BORU', remarkNo: (meta.reportNo || 'BORU') + '.01',
-          departman: 'Boru', aciklama: `${meta.subject} — ${meta.notes}`,
-          yazilmaTarihi: meta.dateTR, lokasyon: meta.location || meta.deck,
-          durum: 'Open', notText: `WP:${meta.workingPressure} / TP:${meta.testPressure}`, kaynakForm: 'Boru Devre',
-        });
-        await dbPut('kv', { k: 'cachedDashboard', data: serverData, ts: Date.now() });
-        renderAllViews();
-      }
-      showToast('Yerel mod: Boru Devre Excel indirildi.');
-      return;
-    }
+    if (!session.apiUrl) throw new Error('Sunucu bağlantısı yapılandırılmamış.');
 
     await apiCall('publishForm', {
       formTipi: 'Boru Devre', tarih: meta.dateTR, raporNo: meta.reportNo,
@@ -1488,13 +1431,7 @@ async function publishKK(pushRemarks) {
       });
     }
 
-    if (session.offlineMode || !session.apiUrl) {
-      for (const rm of payloadItems) serverData.remarks.push(Object.assign({ id: 'LOC_' + Date.now() + Math.random(), siraNo: serverData.remarks.length + 1 }, rm));
-      await dbPut('kv', { k: 'cachedDashboard', data: serverData, ts: Date.now() });
-      renderAllViews();
-      showToast(`Yerel mod: Excel indirildi ve ${payloadItems.length} remark takip listesine eklendi.`);
-      return;
-    }
+    if (!session.apiUrl) throw new Error('Sunucu bağlantısı yapılandırılmamış.');
 
     await apiCall('publishForm', {
       formTipi: 'KK Raporu', tarih: meta.dateTR, raporNo: meta.reportNo,
@@ -1731,13 +1668,7 @@ async function importQcExcelToLive(fileId, fileName) {
       return;
     }
 
-    if (session.offlineMode || !session.apiUrl) {
-      for (const it of toImport) serverData.remarks.push(Object.assign({ id: 'IMP_' + Date.now() + Math.random(), siraNo: serverData.remarks.length + 1 }, it));
-      await dbPut('kv', { k: 'cachedDashboard', data: serverData, ts: Date.now() });
-      renderAllViews();
-      showToast(`${toImport.length} remark yerel listeye aktarıldı!`);
-      return;
-    }
+    if (!session.apiUrl) throw new Error('Sunucu bağlantısı yapılandırılmamış.');
 
     for (let i = 0; i < toImport.length; i += 20) {
       document.getElementById('busyText').textContent = `Canlı listeye aktarılıyor (${Math.min(i + 20, toImport.length)} / ${toImport.length})...`;
@@ -1823,14 +1754,8 @@ async function submitQuickRemark() {
       kaynakForm: 'Hızlı Remark',
       photoBase64,
     };
-    if (session.offlineMode || !session.apiUrl) {
-      serverData.remarks.unshift(Object.assign({ id: 'LOC_' + Date.now(), siraNo: serverData.remarks.length + 1 }, item));
-      await dbPut('kv', { k: 'cachedDashboard', data: serverData, ts: Date.now() });
-      renderRemarks();
-    } else {
-      await apiCall('addRemarks', { items: [item] });
+    await apiCall('addRemarks', { items: [item] });
       await syncDashboard(false);
-    }
     document.getElementById('qrDesc').value = '';
     document.getElementById('qrNot').value = '';
     document.getElementById('qrPhoto').value = '';
@@ -2079,15 +2004,8 @@ async function toggleRemarkStatus(id, nextStatus) {
   const kapamaTarihi = nextStatus === 'Close' ? fmtDateTR(todayIso()) : '';
   setBusy(true, 'Durum güncelleniyor...');
   try {
-    if (session.offlineMode || !session.apiUrl) {
-      const r = serverData.remarks.find(x => x.id === id);
-      if (r) { r.durum = nextStatus; r.kapamaTarihi = kapamaTarihi; }
-      await dbPut('kv', { k: 'cachedDashboard', data: serverData, ts: Date.now() });
-      renderRemarks();
-    } else {
-      await apiCall('updateRemark', { id, durum: nextStatus, kapamaTarihi });
+    await apiCall('updateRemark', { id, durum: nextStatus, kapamaTarihi });
       await syncDashboard(false);
-    }
     showToast(`Remark durumu "${nextStatus}" olarak güncellendi.`);
   } catch (err) { alert(err.message); }
   finally { setBusy(false); }
@@ -2099,14 +2017,8 @@ async function editRemarkNote(id) {
   if (val === null) return;
   setBusy(true, 'Not güncelleniyor...');
   try {
-    if (session.offlineMode || !session.apiUrl) {
-      if (r) r.notText = val;
-      await dbPut('kv', { k: 'cachedDashboard', data: serverData, ts: Date.now() });
-      renderRemarks();
-    } else {
-      await apiCall('updateRemark', { id, notText: val });
+    await apiCall('updateRemark', { id, notText: val });
       await syncDashboard(false);
-    }
     showToast('Not güncellendi.');
   } catch (err) { alert(err.message); }
   finally { setBusy(false); }
@@ -2116,14 +2028,8 @@ async function deleteRemarkItem(id) {
   if (!confirm('Bu remark kaydı silinsin mi?')) return;
   setBusy(true, 'Siliniyor...');
   try {
-    if (session.offlineMode || !session.apiUrl) {
-      serverData.remarks = serverData.remarks.filter(x => x.id !== id);
-      await dbPut('kv', { k: 'cachedDashboard', data: serverData, ts: Date.now() });
-      renderRemarks();
-    } else {
-      await apiCall('deleteRemark', { id });
+    await apiCall('deleteRemark', { id });
       await syncDashboard(false);
-    }
     showToast('Remark silindi.');
   } catch (err) { alert(err.message); }
   finally { setBusy(false); }
@@ -2191,7 +2097,7 @@ async function openDrawingFolder(folderId, forceRefresh = false) {
     renderDrawings();
     return;
   }
-  if (session.offlineMode || !session.apiUrl) {
+  if (!session.apiUrl) {
     renderDrawings();
     return;
   }
@@ -2224,7 +2130,7 @@ function goDrawingParent() {
 async function runDeepDrawingSearch() {
   const q = (document.getElementById('dwgSearch').value || '').trim();
   if (q.length < 2) return showToast('Derin arama için en az 2 karakter yazın.');
-  if (session.offlineMode || !session.apiUrl) return showToast('Derin arama için sunucu bağlantısı gerekir.');
+  if (!session.apiUrl) return showToast('Derin arama için sunucu bağlantısı gerekir.');
   setBusy(true, `"${q}" tüm alt klasörlerde aranıyor...`);
   try {
     const res = await apiCall('searchDrawings', { query: q });
@@ -3390,8 +3296,8 @@ async function runConnectionDiag() {
   const lines = [];
   const log = (s) => { lines.push(s); out.textContent = lines.join('\n'); };
 
-  log('=== ICE68 QC SUITE v5.4 BAĞLANTI TANISI ===');
-  log('Mod: ' + (session.offlineMode ? 'YEREL OFFLINE (Drive bağlı değil!)' : 'ONLINE'));
+  log('=== ICE68 QC SUITE v5.6 BAĞLANTI TANISI ===');
+  log('Mod: ONLINE (Sunucu Zorunlu)');
   log('Rol: ' + session.role);
   const url = (document.getElementById('setApiUrl').value || session.apiUrl || DEFAULT_API_URL || '').trim();
   log('URL: ' + (url || '(BOŞ!)'));
@@ -3401,10 +3307,6 @@ async function runConnectionDiag() {
   }
   if (!session.pin) {
     log('❌ HATA: Giriş kodu (PIN) kayıtlı değil. "🔑 Rol Değiştir / Çıkış Yap" ile kodunuzu girin.');
-    return;
-  }
-  if (session.offlineMode) {
-    log('⚠ UYARI: Şu an Yerel Mod aktif olduğu için Drive çekilmiyor. Online moda geçmek için "🔑 Rol Değiştir" ile giriş yapın.');
     return;
   }
   try {
@@ -3448,7 +3350,7 @@ window.__QC_APP_LOADED = true;
 async function boot() {
   const stEl = document.getElementById('loginBootStatus');
   if (stEl) {
-    stEl.textContent = '● v5.4 Hazır';
+    stEl.textContent = '● v5.6 Hazır';
     stEl.style.color = '#34d399';
     stEl.style.borderColor = 'rgba(16,185,129,0.45)';
   }
@@ -3479,20 +3381,23 @@ async function boot() {
         s.apiUrl = DEFAULT_API_URL;
         localStorage.setItem('ice68_session', JSON.stringify(s));
       }
-      if (s && (s.offlineMode || (s.apiUrl && s.pin))) {
+      // Purge any legacy offlineMode session from earlier versions
+      if (s && s.offlineMode) {
+        localStorage.removeItem('ice68_session');
+      } else if (s && s.apiUrl && s.pin) {
         session = s;
         document.getElementById('loginGate').classList.add('hidden');
         applyRoleUI();
         renderAllViews();
-        if (!session.offlineMode) syncDashboard(false);
+        syncDashboard(false);
         return;
       }
     }
   } catch (e) {}
 
-  document.getElementById('loginApiUrl').value = DEFAULT_API_URL || '';
-  syncLoginUrlVisibility();
+  if (DEFAULT_API_URL) session.apiUrl = DEFAULT_API_URL;
   renderAllViews();
+  setTimeout(() => document.getElementById('loginPin')?.focus(), 80);
 }
 
 if (document.readyState === 'loading') {

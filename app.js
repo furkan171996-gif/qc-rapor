@@ -277,20 +277,55 @@ let cachedFileIds = new Set();
 // =========================================================================
 // 4. API CLIENT (GOOGLE APPS SCRIPT)
 // =========================================================================
+const READ_ACTIONS = new Set(['auth', 'ping', 'getDashboard', 'browseDrawings', 'searchDrawings', 'getFileBase64']);
+
+function normalizeApiUrl(rawUrl) {
+  let u = String(rawUrl || '').trim();
+  if (!u) return '';
+  if (u.endsWith('/dev')) {
+    throw new Error('Test URL (/dev) girdiniz! Apps Script "Dağıt -> Web uygulaması" ekranındaki "/exec" ile biten URL\'yi girin.');
+  }
+  if (!u.startsWith('https://script.google.com/macros/s/')) {
+    throw new Error('Geçersiz Apps Script adresi. "https://script.google.com/macros/s/.../exec" şeklinde olmalıdır.');
+  }
+  return u;
+}
+
 async function apiCall(action, payload = {}) {
   if (session.offlineMode || !session.apiUrl) {
     throw new Error('Sunucu bağlantısı yok (Yerel Offline Mod).');
   }
-  const body = Object.assign({}, payload, { action, pin: session.pin });
-  const resp = await fetch(session.apiUrl, {
-    method: 'POST',
-    headers: { 'Content-Type': 'text/plain;charset=utf-8' },
-    body: JSON.stringify(body),
-  });
+  const cleanUrl = normalizeApiUrl(session.apiUrl);
+  let resp;
+  if (READ_ACTIONS.has(action)) {
+    const qs = new URLSearchParams();
+    qs.set('action', action);
+    qs.set('pin', session.pin || '');
+    for (const [k, v] of Object.entries(payload || {})) {
+      if (v !== undefined && v !== null && v !== '') qs.set(k, String(v));
+    }
+    qs.set('_t', String(Date.now()));
+    resp = await fetch(cleanUrl + '?' + qs.toString(), {
+      method: 'GET',
+      redirect: 'follow',
+      cache: 'no-store',
+    });
+  } else {
+    const body = Object.assign({}, payload, { action, pin: session.pin });
+    resp = await fetch(cleanUrl, {
+      method: 'POST',
+      redirect: 'follow',
+      headers: { 'Content-Type': 'text/plain;charset=utf-8' },
+      body: JSON.stringify(body),
+    });
+  }
   const text = await resp.text();
   let json;
   try { json = JSON.parse(text); } catch (e) {
-    throw new Error('Sunucu geçerli JSON döndürmedi. Apps Script dağıtımını "Herkes (Anyone)" olarak kontrol edin.');
+    if (text.includes('accounts.google.com') || text.includes('ServiceLogin') || text.includes('Sign in')) {
+      throw new Error('Apps Script erişimi kapalı! "Dağıt -> Dağıtımları yönet -> Kalem -> Erişebilecek kişiler: Herkes (Anyone)" yapıp Yeni Sürüm dağıtın.');
+    }
+    throw new Error('Sunucu geçerli JSON döndürmedi (HTML yanıt geldi). Apps Script dağıtımını "Herkes (Anyone)" olarak kontrol edin.');
   }
   if (!json.ok) {
     if (json.authError) {
@@ -315,7 +350,9 @@ function applyRoleUI() {
 
   document.getElementById('setRoleDisplay').value = isAdmin ? 'Yönetici (Tam Yetki · Form Yazma / Yayınlama / Remark Kapatma)' : 'İzleyici (Salt Okunur · Görüntüleme & İndirme)';
   document.getElementById('setConnDisplay').value = session.offlineMode ? 'Yerel Offline Mod (Sunucu Bağlı Değil)' : 'Google Drive & Sheets Bağlı';
-  document.getElementById('setApiUrl').value = session.apiUrl || '';
+  document.getElementById('setApiUrl').value = session.apiUrl || DEFAULT_API_URL || '';
+  const ob = document.getElementById('offlineWarnBanner');
+  if (ob) ob.style.display = (session.offlineMode || !session.apiUrl) ? 'flex' : 'none';
 
   if (!isAdmin && activeFormSub !== 'archive') {
     switchFormSub('archive');
@@ -402,7 +439,12 @@ async function syncDashboard(showMsg = false) {
       remarks: res.remarks || [],
       publishedForms: res.publishedForms || [],
       driveForms: res.driveForms || { kapatma: [], boru: [], kk: [] },
-      drawingsRoot: res.drawingsRoot || { rootId: '', folderId: '', folderName: 'Onaylı Çizimler', breadcrumbs: [{id:'',name:'Onaylı Çizimler'}], folders: [], files: [] },
+      drawingsRoot: res.drawingsRoot || (res.drawings ? {
+        rootId: '', folderId: '', folderName: 'Onaylı Çizimler (Eski Script v4.0)',
+        breadcrumbs: [{ id: '', name: 'Onaylı Çizimler' }],
+        folders: (res.drawings.disciplines || []).map(d => ({ id: '', name: d + ' (Apps Script v4.2 gerekli)' })),
+        files: res.drawings.files || [],
+      } : { rootId: '', folderId: '', folderName: 'Onaylı Çizimler', breadcrumbs: [{id:'',name:'Onaylı Çizimler'}], folders: [], files: [] }),
       weeklyPlanFiles: res.weeklyPlanFiles || [],
       weeklySurveyFiles: res.weeklySurveyFiles || [],
       closureFiles: res.closureFiles || [],
@@ -417,7 +459,13 @@ async function syncDashboard(showMsg = false) {
     await dbPut('kv', { k: 'cachedDashboard', data: serverData, ts: Date.now() });
     renderAllViews();
     setSaveBadge('ok', '● Senkron ' + nowHHMM());
-    if (showMsg) showToast('Tüm veriler güncellendi.');
+    if (!res.drawingsRoot) {
+      showToast('⚠ Sunucu eski sürümde! Apps Script'i v4.2 ile "Yeni sürüm" olarak dağıtın.');
+    } else if (showMsg) {
+      const fCnt = (res.drawingsRoot.folders || []).length;
+      const flCnt = (res.drawingsRoot.files || []).length;
+      showToast(`Drive senkronize edildi (${fCnt} klasör, ${flCnt} dosya).`);
+    }
   } catch (err) {
     showToast('Bağlantı hatası (önbellek gösteriliyor): ' + err.message);
   } finally {
@@ -2377,6 +2425,66 @@ async function saveAnnotator() {
 // =========================================================================
 // 14. APP BOOTSTRAP
 // =========================================================================
+
+async function runConnectionDiag() {
+  const out = document.getElementById('diagOutput');
+  out.style.display = 'block';
+  const lines = [];
+  const log = (s) => { lines.push(s); out.textContent = lines.join('\n'); };
+
+  log('=== ICE68 QC SUITE v4.2 BAĞLANTI TANISI ===');
+  log('Mod: ' + (session.offlineMode ? 'YEREL OFFLINE (Drive bağlı değil!)' : 'ONLINE'));
+  log('Rol: ' + session.role);
+  const url = (document.getElementById('setApiUrl').value || session.apiUrl || DEFAULT_API_URL || '').trim();
+  log('URL: ' + (url || '(BOŞ!)'));
+  if (!url) {
+    log('❌ HATA: Sunucu URL boş. Apps Script Web App "/exec" adresini yapıştırın.');
+    return;
+  }
+  if (!session.pin) {
+    log('❌ HATA: Giriş kodu (PIN) kayıtlı değil. "🔑 Rol Değiştir / Çıkış Yap" ile kodunuzu girin.');
+    return;
+  }
+  if (session.offlineMode) {
+    log('⚠ UYARI: Şu an Yerel Mod aktif olduğu için Drive çekilmiyor. Online moda geçmek için "🔑 Rol Değiştir" ile giriş yapın.');
+    return;
+  }
+  try {
+    log('1/2 Sunucuya auth testi gönderiliyor (GET)...');
+    const a = await apiCall('auth');
+    log('✅ Auth OK! Rol=' + a.role + ' | Sunucu Sürüm=' + (a.apiVersion || 'v4.0 (ESKİ!)'));
+    if (a.drawingsFolderCount !== undefined) {
+      log('✅ 01_Onayli_Cizimler kökünde: ' + a.drawingsFolderCount + ' klasör, ' + a.drawingsFileCount + ' dosya görüldü.');
+    }
+    log('2/2 getDashboard testi gönderiliyor...');
+    const d = await apiCall('getDashboard');
+    if (d.drawingsRoot) {
+      log('✅ getDashboard OK! Klasörler: ' + (d.drawingsRoot.folders || []).map(x => x.name).join(', '));
+      log('✅ Dosyalar (kök): ' + (d.drawingsRoot.files || []).length + ' | Remarklar: ' + (d.remarks || []).length);
+    } else {
+      log('❌ HATA: Sunucu hâlâ eski v4.0 kodunu çalıştırıyor! Apps Script -> Dağıt -> Dağıtımları yönet -> Kalem -> Sürüm: "Yeni sürüm" -> Dağıt yapmalısınız.');
+    }
+  } catch (err) {
+    log('❌ BAĞLANTI HATASI: ' + err.message);
+  }
+}
+
+async function forceAppUpdate() {
+  setBusy(true, 'Uygulama önbelleği temizleniyor...');
+  try {
+    if ('caches' in window) {
+      const ks = await caches.keys();
+      await Promise.all(ks.map(k => caches.delete(k)));
+    }
+    if ('serviceWorker' in navigator) {
+      const regs = await navigator.serviceWorker.getRegistrations();
+      await Promise.all(regs.map(r => r.unregister()));
+    }
+    showToast('Önbellek temizlendi, sayfa yenileniyor...');
+    setTimeout(() => location.reload(), 600);
+  } finally { setBusy(false); }
+}
+
 async function boot() {
   const logoSrc = 'data:image/png;base64,' + window.COMPANY_LOGO_B64;
   document.getElementById('loginLogo').src = logoSrc;
@@ -2399,6 +2507,12 @@ async function boot() {
     const raw = localStorage.getItem('ice68_session');
     if (raw) {
       const s = JSON.parse(raw);
+      // If developer hardcoded DEFAULT_API_URL in app.js, always sync it over empty/old URL
+      if (DEFAULT_API_URL && s && !s.apiUrl) s.apiUrl = DEFAULT_API_URL;
+      if (DEFAULT_API_URL && s && s.apiUrl && s.apiUrl !== DEFAULT_API_URL) {
+        s.apiUrl = DEFAULT_API_URL;
+        localStorage.setItem('ice68_session', JSON.stringify(s));
+      }
       if (s && (s.offlineMode || (s.apiUrl && s.pin))) {
         session = s;
         document.getElementById('loginGate').classList.add('hidden');

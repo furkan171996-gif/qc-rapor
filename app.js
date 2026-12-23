@@ -358,10 +358,13 @@ function applyRoleUI() {
   if (!isAdmin && activeFormSub !== 'archive') {
     switchFormSub('archive');
   }
+  if (!isAdmin && activePage === 'settings') {
+    switchPage('forms');
+  }
 }
 
 async function handleLogin() {
-  const url = document.getElementById('loginApiUrl').value.trim();
+  const url = (document.getElementById('loginApiUrl').value || DEFAULT_API_URL || '').trim();
   const pin = document.getElementById('loginPin').value.trim();
   const errEl = document.getElementById('loginErr');
   errEl.classList.remove('show');
@@ -408,11 +411,30 @@ function enterOfflineAdminDemo() {
   showToast('Yerel Offline Yönetici modunda açıldı (tüm Excel exportları çalışır).');
 }
 
+function syncLoginUrlVisibility() {
+  const wrap = document.getElementById('loginUrlFieldWrap');
+  const adv = document.getElementById('loginAdvancedBox');
+  const urlVal = (DEFAULT_API_URL || session.apiUrl || '').trim();
+  if (wrap) wrap.style.display = urlVal ? 'none' : 'flex';
+  if (adv) adv.style.display = 'none';
+}
+
+function toggleLoginAdvanced() {
+  const wrap = document.getElementById('loginUrlFieldWrap');
+  const adv = document.getElementById('loginAdvancedBox');
+  if (!adv) return;
+  const open = adv.style.display === 'none';
+  adv.style.display = open ? 'flex' : 'none';
+  if (wrap) wrap.style.display = open ? 'flex' : ((DEFAULT_API_URL || session.apiUrl) ? 'none' : 'flex');
+}
+
 function openRoleSwitch() {
-  document.getElementById('loginApiUrl').value = session.apiUrl || DEFAULT_API_URL || '';
+  document.getElementById('loginApiUrl').value = DEFAULT_API_URL || session.apiUrl || '';
   document.getElementById('loginPin').value = '';
   document.getElementById('loginErr').classList.remove('show');
+  syncLoginUrlVisibility();
   document.getElementById('loginGate').classList.remove('hidden');
+  setTimeout(() => document.getElementById('loginPin')?.focus(), 60);
 }
 
 async function saveSettingsUrl() {
@@ -443,7 +465,7 @@ async function syncDashboard(showMsg = false) {
       drawingsRoot: res.drawingsRoot || (res.drawings ? {
         rootId: '', folderId: '', folderName: 'Onaylı Çizimler (Eski Script v4.0)',
         breadcrumbs: [{ id: '', name: 'Onaylı Çizimler' }],
-        folders: (res.drawings.disciplines || []).map(d => ({ id: '', name: d + ' (Apps Script v5.3 gerekli)' })),
+        folders: (res.drawings.disciplines || []).map(d => ({ id: '', name: d + ' (Apps Script v5.4 gerekli)' })),
         files: res.drawings.files || [],
       } : { rootId: '', folderId: '', folderName: 'Onaylı Çizimler', breadcrumbs: [{id:'',name:'Onaylı Çizimler'}], folders: [], files: [] }),
       weeklyPlanFiles: res.weeklyPlanFiles || [],
@@ -461,7 +483,7 @@ async function syncDashboard(showMsg = false) {
     renderAllViews();
     setSaveBadge('ok', '● Senkron ' + nowHHMM());
     if (!res.drawingsRoot) {
-      showToast('⚠ Sunucu eski sürümde! Apps Script\'i v5.3 ile "Yeni sürüm" olarak dağıtın.');
+      showToast('⚠ Sunucu eski sürümde! Apps Script\'i v5.4 ile "Yeni sürüm" olarak dağıtın.');
     } else if (showMsg) {
       const fCnt = (res.drawingsRoot.folders || []).length;
       const flCnt = (res.drawingsRoot.files || []).length;
@@ -496,6 +518,9 @@ async function triggerPwaInstall() {
 }
 
 function switchPage(page) {
+  if (page === 'settings' && session.role !== 'admin') {
+    return;
+  }
   activePage = page;
   document.querySelectorAll('.page-view').forEach(p => p.classList.toggle('active', p.id === 'page-' + page));
   document.querySelectorAll('.nav-tab, .dock-btn').forEach(b => b.classList.toggle('active', b.dataset.page === page));
@@ -3365,7 +3390,7 @@ async function runConnectionDiag() {
   const lines = [];
   const log = (s) => { lines.push(s); out.textContent = lines.join('\n'); };
 
-  log('=== ICE68 QC SUITE v5.3 BAĞLANTI TANISI ===');
+  log('=== ICE68 QC SUITE v5.4 BAĞLANTI TANISI ===');
   log('Mod: ' + (session.offlineMode ? 'YEREL OFFLINE (Drive bağlı değil!)' : 'ONLINE'));
   log('Rol: ' + session.role);
   const url = (document.getElementById('setApiUrl').value || session.apiUrl || DEFAULT_API_URL || '').trim();
@@ -3423,7 +3448,7 @@ window.__QC_APP_LOADED = true;
 async function boot() {
   const stEl = document.getElementById('loginBootStatus');
   if (stEl) {
-    stEl.textContent = '● v5.3 Hazır';
+    stEl.textContent = '● v5.4 Hazır';
     stEl.style.color = '#34d399';
     stEl.style.borderColor = 'rgba(16,185,129,0.45)';
   }
@@ -3466,6 +3491,7 @@ async function boot() {
   } catch (e) {}
 
   document.getElementById('loginApiUrl').value = DEFAULT_API_URL || '';
+  syncLoginUrlVisibility();
   renderAllViews();
 }
 

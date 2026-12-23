@@ -12,7 +12,7 @@
 <link rel="icon" type="image/png" sizes="192x192" href="./icon-192.png">
 <link rel="apple-touch-icon" href="./icon-192.png">
 <title>ICE YACHT · M/Y DAYS Kalite Kontrol Suite</title>
-<link rel="stylesheet" href="./styles.css?v=5.3">
+<link rel="stylesheet" href="./styles.css?v=5.4">
 <script>
 // Self-healing error reporter & old cache cleaner (runs before app.js)
 (function () {
@@ -42,13 +42,13 @@
       location.href = location.pathname + '?fresh=' + Date.now();
     });
   };
-  // Automatically purge pre-v5.3 stale caches once
+  // Automatically purge pre-v5.4 stale caches once
   try {
-    if (localStorage.getItem('ice68_sw_ver') !== '5.3') {
-      localStorage.setItem('ice68_sw_ver', '5.3');
+    if (localStorage.getItem('ice68_sw_ver') !== '5.4') {
+      localStorage.setItem('ice68_sw_ver', '5.4');
       if ('caches' in window) {
         caches.keys().then(function (ks) {
-          ks.forEach(function (k) { if (k !== 'iceyacht-qc-suite-v5.3') caches.delete(k); });
+          ks.forEach(function (k) { if (k !== 'iceyacht-qc-suite-v5.4') caches.delete(k); });
         });
       }
     }
@@ -68,11 +68,11 @@
       <div>
         <div class="login-title">M/Y DAYS · KALİTE KONTROL</div>
         <div class="login-sub">ICE68 / NB007 Saha &amp; Doküman Merkezi</div>
-        <span id="loginBootStatus" class="save-badge" style="margin-top:4px;display:inline-block;">⟳ v5.3 Yükleniyor...</span>
+        <span id="loginBootStatus" class="save-badge" style="margin-top:4px;display:inline-block;">⟳ v5.4 Yükleniyor...</span>
       </div>
     </div>
 
-    <div class="field">
+    <div id="loginUrlFieldWrap" class="field">
       <label>Sunucu Bağlantı Adresi (Google Apps Script Web App URL)</label>
       <input type="url" id="loginApiUrl" placeholder="https://script.google.com/macros/s/.../exec">
     </div>
@@ -91,8 +91,13 @@
       <strong>Yönetici (QC):</strong> Yönetici şifresi ile tüm formları yazabilir, yayınlayabilir ve remark kapatabilir.
     </div>
 
-    <button type="button" class="btn btn-sm" onclick="enterOfflineAdminDemo()">⚡ Sunucusuz Yerel Mod (Offline Yönetici)</button>
-    <button type="button" class="btn btn-sm" style="opacity:0.8;font-size:11.5px;" onclick="window.__hardResetCache()">♻ Önbelleği Temizle &amp; Yenile (v5.3)</button>
+    <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap;margin-top:2px;">
+      <button type="button" id="loginAdvToggleBtn" class="btn btn-sm" style="opacity:0.72;font-size:11px;padding:4px 8px;min-height:28px;" onclick="toggleLoginAdvanced()">⚙ Gelişmiş</button>
+      <button type="button" class="btn btn-sm" style="opacity:0.75;font-size:11px;padding:4px 8px;min-height:28px;" onclick="window.__hardResetCache()">♻ Önbelleği Temizle (v5.4)</button>
+    </div>
+    <div id="loginAdvancedBox" style="display:none;flex-direction:column;gap:8px;padding-top:4px;border-top:1px dashed var(--border);">
+      <button type="button" class="btn btn-sm" onclick="enterOfflineAdminDemo()">⚡ Sunucusuz Yerel Mod (Offline)</button>
+    </div>
   </div>
 </div>
 
@@ -103,7 +108,7 @@
   <div class="brand">
     <img id="brandLogo" class="brand-logo" src="./icon-192.png" alt="ICE YACHT">
     <div>
-      <div class="brand-title">ICE YACHT · M/Y DAYS QC <span style="font-size:10px;color:#34d399;font-weight:700;">v5.3</span></div>
+      <div class="brand-title">ICE YACHT · M/Y DAYS QC <span style="font-size:10px;color:#34d399;font-weight:700;">v5.4</span></div>
       <div class="brand-meta">
         <span id="roleBadge" class="role-badge viewer">İZLEYİCİ</span>
         <span id="saveBadge" class="save-badge">● Hazır</span>
@@ -113,7 +118,8 @@
   <div class="top-actions">
     <button type="button" id="installPwaBtn" class="btn btn-sm btn-install" onclick="triggerPwaInstall()">📲 Ana Ekrana Kur</button>
     <button type="button" class="btn btn-sm" onclick="syncDashboard(true)" title="Drive'dan son verileri çek">↻ Yenile</button>
-    <button type="button" class="btn btn-sm desktop-only" onclick="switchPage('settings')">⚙ Ayarlar</button>
+    <button type="button" class="btn btn-sm desktop-only admin-only" onclick="switchPage('settings')">⚙ Ayarlar</button>
+    <button type="button" class="btn btn-sm" onclick="openRoleSwitch()" title="Çıkış Yap / Yönetici Girişi">↪ Çıkış</button>
   </div>
 </header>
 
@@ -122,7 +128,7 @@
   <button type="button" class="nav-tab" data-page="remarks" onclick="switchPage('remarks')">📌 QC Takip Listeleri <span class="nav-pill" id="navCountRemarks">0</span></button>
   <button type="button" class="nav-tab" data-page="drawings" onclick="switchPage('drawings')">📐 Onaylı Çizimler <span class="nav-pill" id="navCountDrawings">0</span></button>
   <button type="button" class="nav-tab" data-page="class" onclick="switchPage('class')">⚓ Klas &amp; Survey <span class="nav-pill" id="navCountClass">0</span></button>
-  <button type="button" class="nav-tab" data-page="settings" onclick="switchPage('settings')">⚙ Ayarlar</button>
+  <button type="button" class="nav-tab admin-only" data-page="settings" onclick="switchPage('settings')">⚙ Ayarlar</button>
 </nav>
 
 <div id="offlineWarnBanner" style="display:none;background:#2b1b0e;border-bottom:1px solid rgba(245,158,11,0.5);color:#fde68a;padding:9px 16px;font-size:12.5px;align-items:center;justify-content:space-between;gap:10px;flex-wrap:wrap;">
@@ -607,7 +613,7 @@
   <!-- =========================================================
        PAGE 5: SETTINGS, CONNECTION & BACKUP
        ========================================================= -->
-  <section id="page-settings" class="page-view">
+  <section id="page-settings" class="page-view admin-only">
     <div class="panel">
       <div class="panel-header">
         <div class="panel-title">⚙ Hesap, Yetki &amp; Sunucu Bağlantısı</div>
@@ -632,7 +638,7 @@
           <button type="button" class="btn btn-warn btn-sm" onclick="openRoleSwitch()">🔑 Rol Değiştir / Çıkış Yap</button>
           <button type="button" class="btn btn-blue btn-sm" onclick="runConnectionDiag()">🧪 Bağlantı &amp; Drive Testi</button>
           <button type="button" class="btn btn-sm" onclick="clearOfflineCache()">🧹 Offline PDF Önbelleğini Temizle</button>
-          <button type="button" class="btn btn-sm btn-danger" onclick="forceAppUpdate()">♻ Önbelleği Sıfırla &amp; Güncelle (v5.3)</button>
+          <button type="button" class="btn btn-sm btn-danger" onclick="forceAppUpdate()">♻ Önbelleği Sıfırla &amp; Güncelle (v5.4)</button>
         </div>
         <pre id="diagOutput" style="display:none;margin-top:12px;background:#0a0f0e;border:1px solid var(--border-strong);border-radius:8px;padding:10px 12px;font-size:12px;color:#a7f3d0;white-space:pre-wrap;word-break:break-word;"></pre>
       </div>
@@ -665,7 +671,7 @@
   <button type="button" class="dock-btn" data-page="remarks" onclick="switchPage('remarks')"><span class="ico">📌</span><span>QC Takip</span></button>
   <button type="button" class="dock-btn" data-page="drawings" onclick="switchPage('drawings')"><span class="ico">📐</span><span>Çizimler</span></button>
   <button type="button" class="dock-btn" data-page="class" onclick="switchPage('class')"><span class="ico">⚓</span><span>Klas</span></button>
-  <button type="button" class="dock-btn" data-page="settings" onclick="switchPage('settings')"><span class="ico">⚙</span><span>Ayarlar</span></button>
+  <button type="button" class="dock-btn admin-only" data-page="settings" onclick="switchPage('settings')"><span class="ico">⚙</span><span>Ayarlar</span></button>
 </nav>
 
 <!-- FULL-SCREEN PHOTO ANNOTATION MODAL -->
@@ -731,11 +737,11 @@
   </div>
 </div>
 
-<script src="./logo.js?v=5.3" onerror="window.__showBootErr('logo.js yüklenemedi')"></script>
-<script src="./config.js?v=5.3" onerror="window.__showBootErr('config.js yüklenemedi')"></script>
-<script src="./charts.js?v=5.3" onerror="window.__showBootErr('charts.js yüklenemedi')"></script>
-<script src="./xlsx-engine.js?v=5.3" onerror="window.__showBootErr('xlsx-engine.js yüklenemedi')"></script>
-<script src="./app.js?v=5.3" onerror="window.__showBootErr('app.js yüklenemedi')"></script>
+<script src="./logo.js?v=5.4" onerror="window.__showBootErr('logo.js yüklenemedi')"></script>
+<script src="./config.js?v=5.4" onerror="window.__showBootErr('config.js yüklenemedi')"></script>
+<script src="./charts.js?v=5.4" onerror="window.__showBootErr('charts.js yüklenemedi')"></script>
+<script src="./xlsx-engine.js?v=5.4" onerror="window.__showBootErr('xlsx-engine.js yüklenemedi')"></script>
+<script src="./app.js?v=5.4" onerror="window.__showBootErr('app.js yüklenemedi')"></script>
 <script>
 setTimeout(function () {
   if (!window.__QC_APP_LOADED) {

@@ -4,7 +4,7 @@
 // =========================================================================
 // İSTEĞE BAĞLI: Google Apps Script Web App URL'nizi buraya yapıştırıp GitHub'a
 // yüklerseniz tersanedeki herkes URL yazmadan sadece Ortak Tersane Kodu ile girer!
-const DEFAULT_API_URL = 'https://script.google.com/macros/s/AKfycbz6Yg2bPM0tH3qcxvzIm9sPeyprYyRyLkiriXcxzx5vHkOQ-8fYrsq7KsgcLyNGUF1_/exec';
+const DEFAULT_API_URL = (typeof window !== 'undefined' && window.DEFAULT_API_URL) ? String(window.DEFAULT_API_URL).trim() : '';
 
 const CHECKLIST_ITEMS = [
   { no: 1,  short: 'Konstrüksiyon', tr: 'Çelik/Alüminyum Konstrüksiyon işleri eksiksiz olarak tamamlandı mı?', en: 'Have steel/aluminum structural works been fully completed?', full: 'Çelik/Alüminyum Konstrüksiyon işleri eksiksiz olarak tamamlandı mı? / Have steel/aluminum structural works been fully completed?', defStatus: 'ok' },
@@ -442,7 +442,7 @@ async function syncDashboard(showMsg = false) {
       drawingsRoot: res.drawingsRoot || (res.drawings ? {
         rootId: '', folderId: '', folderName: 'Onaylı Çizimler (Eski Script v4.0)',
         breadcrumbs: [{ id: '', name: 'Onaylı Çizimler' }],
-        folders: (res.drawings.disciplines || []).map(d => ({ id: '', name: d + ' (Apps Script v5.1 gerekli)' })),
+        folders: (res.drawings.disciplines || []).map(d => ({ id: '', name: d + ' (Apps Script v5.2 gerekli)' })),
         files: res.drawings.files || [],
       } : { rootId: '', folderId: '', folderName: 'Onaylı Çizimler', breadcrumbs: [{id:'',name:'Onaylı Çizimler'}], folders: [], files: [] }),
       weeklyPlanFiles: res.weeklyPlanFiles || [],
@@ -460,7 +460,7 @@ async function syncDashboard(showMsg = false) {
     renderAllViews();
     setSaveBadge('ok', '● Senkron ' + nowHHMM());
     if (!res.drawingsRoot) {
-      showToast('⚠ Sunucu eski sürümde! Apps Script\'i v5.1 ile "Yeni sürüm" olarak dağıtın.');
+      showToast('⚠ Sunucu eski sürümde! Apps Script\'i v5.2 ile "Yeni sürüm" olarak dağıtın.');
     } else if (showMsg) {
       const fCnt = (res.drawingsRoot.folders || []).length;
       const flCnt = (res.drawingsRoot.files || []).length;
@@ -3144,7 +3144,7 @@ async function runConnectionDiag() {
   const lines = [];
   const log = (s) => { lines.push(s); out.textContent = lines.join('\n'); };
 
-  log('=== ICE68 QC SUITE v5.1 BAĞLANTI TANISI ===');
+  log('=== ICE68 QC SUITE v5.2 BAĞLANTI TANISI ===');
   log('Mod: ' + (session.offlineMode ? 'YEREL OFFLINE (Drive bağlı değil!)' : 'ONLINE'));
   log('Rol: ' + session.role);
   const url = (document.getElementById('setApiUrl').value || session.apiUrl || DEFAULT_API_URL || '').trim();
@@ -3197,7 +3197,15 @@ async function forceAppUpdate() {
   } finally { setBusy(false); }
 }
 
+window.__QC_APP_LOADED = true;
+
 async function boot() {
+  const stEl = document.getElementById('loginBootStatus');
+  if (stEl) {
+    stEl.textContent = '● v5.2 Hazır';
+    stEl.style.color = '#34d399';
+    stEl.style.borderColor = 'rgba(16,185,129,0.45)';
+  }
   const logoSrc = 'data:image/png;base64,' + window.COMPANY_LOGO_B64;
   document.getElementById('loginLogo').src = logoSrc;
   document.getElementById('brandLogo').src = logoSrc;
@@ -3240,4 +3248,8 @@ async function boot() {
   renderAllViews();
 }
 
-window.addEventListener('DOMContentLoaded', boot);
+if (document.readyState === 'loading') {
+  window.addEventListener('DOMContentLoaded', boot);
+} else {
+  boot();
+}

@@ -12,7 +12,49 @@
 <link rel="icon" type="image/png" sizes="192x192" href="./icon-192.png">
 <link rel="apple-touch-icon" href="./icon-192.png">
 <title>ICE YACHT · M/Y DAYS Kalite Kontrol Suite</title>
-<link rel="stylesheet" href="./styles.css">
+<link rel="stylesheet" href="./styles.css?v=5.2">
+<script>
+// Self-healing error reporter & old cache cleaner (runs before app.js)
+(function () {
+  window.__showBootErr = function (msg) {
+    var box = document.getElementById('loginErr');
+    var st = document.getElementById('loginBootStatus');
+    if (st) { st.textContent = '⚠ Betik Hatası'; st.style.color = '#fca5a5'; st.style.borderColor = 'rgba(239,68,68,0.5)'; }
+    if (box) { box.textContent = 'Hata: ' + msg; box.classList.add('show'); }
+  };
+  window.addEventListener('error', function (ev) {
+    var src = ev.filename ? (' (' + ev.filename.split('/').pop() + ':' + ev.lineno + ')') : '';
+    window.__showBootErr((ev.message || 'Bilinmeyen betik hatası') + src);
+  });
+  window.addEventListener('unhandledrejection', function (ev) {
+    var r = ev.reason;
+    window.__showBootErr((r && r.message) ? r.message : String(r || 'Promise hatası'));
+  });
+  window.__hardResetCache = function () {
+    var tasks = [];
+    if ('caches' in window) {
+      tasks.push(caches.keys().then(function (ks) { return Promise.all(ks.map(function (k) { return caches.delete(k); })); }));
+    }
+    if ('serviceWorker' in navigator) {
+      tasks.push(navigator.serviceWorker.getRegistrations().then(function (regs) { return Promise.all(regs.map(function (r) { return r.unregister(); })); }));
+    }
+    Promise.all(tasks).finally(function () {
+      location.href = location.pathname + '?fresh=' + Date.now();
+    });
+  };
+  // Automatically purge pre-v5.2 stale caches once
+  try {
+    if (localStorage.getItem('ice68_sw_ver') !== '5.2') {
+      localStorage.setItem('ice68_sw_ver', '5.2');
+      if ('caches' in window) {
+        caches.keys().then(function (ks) {
+          ks.forEach(function (k) { if (k !== 'iceyacht-qc-suite-v5.2') caches.delete(k); });
+        });
+      }
+    }
+  } catch (e) {}
+})();
+</script>
 </head>
 <body class="role-viewer">
 
@@ -26,6 +68,7 @@
       <div>
         <div class="login-title">M/Y DAYS · KALİTE KONTROL</div>
         <div class="login-sub">ICE68 / NB007 Saha &amp; Doküman Merkezi</div>
+        <span id="loginBootStatus" class="save-badge" style="margin-top:4px;display:inline-block;">⟳ v5.2 Yükleniyor...</span>
       </div>
     </div>
 
@@ -49,6 +92,7 @@
     </div>
 
     <button type="button" class="btn btn-sm" onclick="enterOfflineAdminDemo()">⚡ Sunucusuz Yerel Mod (Offline Yönetici)</button>
+    <button type="button" class="btn btn-sm" style="opacity:0.8;font-size:11.5px;" onclick="window.__hardResetCache()">♻ Önbelleği Temizle &amp; Yenile (v5.2)</button>
   </div>
 </div>
 
@@ -59,7 +103,7 @@
   <div class="brand">
     <img id="brandLogo" class="brand-logo" src="./icon-192.png" alt="ICE YACHT">
     <div>
-      <div class="brand-title">ICE YACHT · M/Y DAYS QC <span style="font-size:10px;color:#34d399;font-weight:700;">v5.1</span></div>
+      <div class="brand-title">ICE YACHT · M/Y DAYS QC <span style="font-size:10px;color:#34d399;font-weight:700;">v5.2</span></div>
       <div class="brand-meta">
         <span id="roleBadge" class="role-badge viewer">İZLEYİCİ</span>
         <span id="saveBadge" class="save-badge">● Hazır</span>
@@ -540,7 +584,7 @@
           <button type="button" class="btn btn-warn btn-sm" onclick="openRoleSwitch()">🔑 Rol Değiştir / Çıkış Yap</button>
           <button type="button" class="btn btn-blue btn-sm" onclick="runConnectionDiag()">🧪 Bağlantı &amp; Drive Testi</button>
           <button type="button" class="btn btn-sm" onclick="clearOfflineCache()">🧹 Offline PDF Önbelleğini Temizle</button>
-          <button type="button" class="btn btn-sm btn-danger" onclick="forceAppUpdate()">♻ Önbelleği Sıfırla &amp; Güncelle (v5.1)</button>
+          <button type="button" class="btn btn-sm btn-danger" onclick="forceAppUpdate()">♻ Önbelleği Sıfırla &amp; Güncelle (v5.2)</button>
         </div>
         <pre id="diagOutput" style="display:none;margin-top:12px;background:#0a0f0e;border:1px solid var(--border-strong);border-radius:8px;padding:10px 12px;font-size:12px;color:#a7f3d0;white-space:pre-wrap;word-break:break-word;"></pre>
       </div>
@@ -639,9 +683,17 @@
   </div>
 </div>
 
-<script src="./logo.js"></script>
-<script src="./charts.js"></script>
-<script src="./xlsx-engine.js"></script>
-<script src="./app.js"></script>
+<script src="./logo.js?v=5.2" onerror="window.__showBootErr('logo.js yüklenemedi')"></script>
+<script src="./config.js?v=5.2" onerror="window.__showBootErr('config.js yüklenemedi')"></script>
+<script src="./charts.js?v=5.2" onerror="window.__showBootErr('charts.js yüklenemedi')"></script>
+<script src="./xlsx-engine.js?v=5.2" onerror="window.__showBootErr('xlsx-engine.js yüklenemedi')"></script>
+<script src="./app.js?v=5.2" onerror="window.__showBootErr('app.js yüklenemedi')"></script>
+<script>
+setTimeout(function () {
+  if (!window.__QC_APP_LOADED) {
+    window.__showBootErr('app.js başlatılamadı (eski önbellek veya yükleme hatası). Alttaki "Önbelleği Temizle & Yenile" butonuna basın.');
+  }
+}, 1200);
+</script>
 </body>
 </html>

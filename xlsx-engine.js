@@ -403,7 +403,8 @@ window.XlsxEngine = (function () {
 </styleSheet>`;
 
   // Generic OOXML workbook assembler
-  function assembleXlsx({ sheetName, colWidths, rowsXml, merges, breaks, orientation, fitToWidth, drawingsXml, drawingRelsXml, mediaFiles, sharedStrings }) {
+  function assembleXlsx({ sheetName, colWidths, rowsXml, merges, breaks, orientation, fitToWidth, drawingsXml, drawingRelsXml, mediaFiles, sharedStrings, margins, scale, pageBreakPreview, centerV }) {
+    const safeSheet = String(sheetName || 'Sayfa1').replace(/[\\/?*\[\]:]/g, '').slice(0, 31) || 'Sayfa1';
     const ssXml = `<?xml version="1.0" encoding="UTF-8" standalone="yes"?>` +
       `<sst xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main" count="${sharedStrings.length}" uniqueCount="${sharedStrings.length}">` +
       sharedStrings.map(s => `<si><t xml:space="preserve">${xmlEsc(s)}</t></si>`).join('') + `</sst>`;
@@ -413,23 +414,46 @@ window.XlsxEngine = (function () {
     const breakXml = breaks && breaks.length ? `<rowBreaks count="${breaks.length}" manualBreakCount="${breaks.length}">${breaks.map(b => `<brk id="${b}" max="16383" man="1"/>`).join('')}</rowBreaks>` : '';
     const hasDraw = !!drawingsXml;
 
+    // Determine exact max row number for dimension & Print_Area
+    let maxRowNum = 1;
+    for (let i = 0; i < rowsXml.length; i++) {
+      const m = rowsXml[i].match(/<row r="(\d+)"/);
+      if (m) {
+        const rn = parseInt(m[1], 10);
+        if (rn > maxRowNum) maxRowNum = rn;
+      }
+    }
+    const lastColLet = colIdxToLetters(Math.max(0, colWidths.length - 1));
+    const mg = Object.assign({ left: 0.2, right: 0.2, top: 0.25, bottom: 0.25 }, margins || {});
+    const viewAttrs = pageBreakPreview
+      ? 'tabSelected="1" view="pageBreakPreview" zoomScale="75" zoomScaleNormal="100" workbookViewId="0"'
+      : 'tabSelected="1" workbookViewId="0"';
+    const scaleAttr = scale ? `scale="${scale}" ` : '';
+    const vCenterAttr = centerV ? ' verticalCentered="1"' : '';
+
     const sheetXml = `<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
 <worksheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main" xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships">
   <sheetPr><pageSetUpPr fitToPage="1"/></sheetPr>
-  <sheetViews><sheetView tabSelected="1" workbookViewId="0"/></sheetViews>
+  <dimension ref="A1:${lastColLet}${maxRowNum}"/>
+  <sheetViews><sheetView ${viewAttrs}><selection activeCell="A1" sqref="A1"/></sheetView></sheetViews>
   <sheetFormatPr defaultRowHeight="16"/>
   <cols>${colsXml}</cols>
   <sheetData>${rowsXml.join('')}</sheetData>
   ${mergeXml}
-  <pageMargins left="0.25" right="0.25" top="0.3" bottom="0.3" header="0.1" footer="0.1"/>
-  <pageSetup paperSize="9" orientation="${orientation || 'portrait'}" fitToWidth="${fitToWidth || 1}" fitToHeight="0"/>
+  <printOptions horizontalCentered="1"${vCenterAttr}/>
+  <pageMargins left="${mg.left}" right="${mg.right}" top="${mg.top}" bottom="${mg.bottom}" header="0" footer="0"/>
+  <pageSetup paperSize="9" ${scaleAttr}orientation="${orientation || 'portrait'}" fitToWidth="${fitToWidth || 1}" fitToHeight="0"/>
   ${breakXml}
   ${hasDraw ? '<drawing r:id="rId1"/>' : ''}
 </worksheet>`;
 
+    const quotedSheet = safeSheet.replace(/'/g, "''");
     const wbXml = `<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
 <workbook xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main" xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships">
-  <sheets><sheet name="${xmlEsc(sheetName || 'Sayfa1')}" sheetId="1" r:id="rId1"/></sheets>
+  <sheets><sheet name="${xmlEsc(safeSheet)}" sheetId="1" r:id="rId1"/></sheets>
+  <definedNames>
+    <definedName name="_xlnm.Print_Area" localSheetId="0">'${xmlEsc(quotedSheet)}'!$A$1:$${lastColLet}$${maxRowNum}</definedName>
+  </definedNames>
 </workbook>`;
 
     const wbRelsXml = `<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
@@ -527,16 +551,19 @@ window.XlsxEngine = (function () {
       `<xdr:spPr><a:prstGeom prst="rect"><a:avLst/></a:prstGeom></xdr:spPr></xdr:pic><xdr:clientData/></xdr:twoCellAnchor>`;
   }
 
-  function redTextBoxXml(id, name, text, cStart, cEnd, rStart0, rEnd0) {
-    const sz = text.length > 180 ? 1800 : (text.length > 110 ? 2100 : 2400);
-    return `<xdr:twoCellAnchor>` +
-      `<xdr:from><xdr:col>${cStart}</xdr:col><xdr:colOff>120000</xdr:colOff><xdr:row>${rStart0}</xdr:row><xdr:rowOff>60000</xdr:rowOff></xdr:from>` +
-      `<xdr:to><xdr:col>${cEnd}</xdr:col><xdr:colOff>520000</xdr:colOff><xdr:row>${rEnd0}</xdr:row><xdr:rowOff>280000</xdr:rowOff></xdr:to>` +
+  function redTextBoxXml(id, name, text, colCum, cStart, cEnd, rStart0, rEnd0, rowHeightPt) {
+    const sz = text.length > 160 ? 1800 : (text.length > 100 ? 2000 : 2200);
+    const endColW = colCum[cEnd + 1] - colCum[cEnd];
+    const c2Off = Math.max(20000, endColW - 100000);
+    const r2Off = Math.max(20000, Math.round(rowHeightPt * 12700) - 40000);
+    return `<xdr:twoCellAnchor editAs="oneCell">` +
+      `<xdr:from><xdr:col>${cStart}</xdr:col><xdr:colOff>100000</xdr:colOff><xdr:row>${rStart0}</xdr:row><xdr:rowOff>40000</xdr:rowOff></xdr:from>` +
+      `<xdr:to><xdr:col>${cEnd}</xdr:col><xdr:colOff>${c2Off}</xdr:colOff><xdr:row>${rEnd0}</xdr:row><xdr:rowOff>${r2Off}</xdr:rowOff></xdr:to>` +
       `<xdr:sp macro="" textlink=""><xdr:nvSpPr><xdr:cNvPr id="${id}" name="${xmlEsc(name)}"/><xdr:cNvSpPr txBox="1"/></xdr:nvSpPr>` +
-      `<xdr:spPr><a:prstGeom prst="rect"><a:avLst/></a:prstGeom><a:solidFill><a:srgbClr val="FFFFFF"><a:alpha val="92000"/></a:srgbClr></a:solidFill>` +
-      `<a:ln w="12700" cmpd="sng"><a:solidFill><a:srgbClr val="808080"/></a:solidFill></a:ln></xdr:spPr>` +
+      `<xdr:spPr><a:prstGeom prst="rect"><a:avLst/></a:prstGeom><a:solidFill><a:srgbClr val="FFFFFF"><a:alpha val="93000"/></a:srgbClr></a:solidFill>` +
+      `<a:ln w="12700" cmpd="sng"><a:solidFill><a:srgbClr val="202F51"/></a:solidFill></a:ln></xdr:spPr>` +
       `<xdr:txBody><a:bodyPr vertOverflow="overflow" horzOverflow="clip" wrap="square" rtlCol="0" anchor="ctr" lIns="80000" tIns="40000" rIns="80000" bIns="40000"/>` +
-      `<a:lstStyle/><a:p><a:pPr algn="ctr"/><a:r><a:rPr lang="tr-TR" sz="${sz}" b="1"><a:solidFill><a:srgbClr val="FF0000"/></a:solidFill></a:rPr>` +
+      `<a:lstStyle/><a:p><a:pPr algn="ctr"/><a:r><a:rPr lang="tr-TR" sz="${sz}" b="1"><a:solidFill><a:srgbClr val="DC2626"/></a:solidFill></a:rPr>` +
       `<a:t>${xmlEsc(text)}</a:t></a:r></a:p></xdr:txBody></xdr:sp><xdr:clientData/></xdr:twoCellAnchor>`;
   }
 
@@ -578,6 +605,18 @@ window.XlsxEngine = (function () {
     const S = (t) => { ss.push(String(t ?? '')); return ss.length - 1; };
     const colWidths = [6, 12, 12, 12, 12, 12, 10, 10, 10, 16, 16, 16]; // 12 cols A..L
     const colCum = makeColCum(colWidths);
+
+    // Exact A4 Portrait printable geometry (margins: L/R 0.20", T/B 0.25")
+    const totalColPx = colWidths.reduce((acc, w) => acc + Math.round(w * 7 + 5), 0);
+    const totalColPt = totalColPx * 0.75;
+    const availW = (8.2677 - 0.40) * 72; // 566.47 pt
+    const availH = (11.6929 - 0.50) * 72; // 805.89 pt
+    const fitScale = availW / totalColPt; // ~0.7072
+    const maxPageH = availH / fitScale;   // ~1139.5 pt
+    const SAFE_P1_MAX = 1045;             // ~95 pt unscaled safety margin so Page 1 NEVER overflows!
+    const PHOTO_ROWS = 32;
+    const PHOTO_ROW_PT = Math.round(((maxPageH * 0.94) / PHOTO_ROWS) * 10) / 10; // ~33.5 pt
+
     const rowsXml = [];
     const merges = [
       'A1:B4', 'C1:I4', 'J1:L1', 'J2:L2', 'J3:L3', 'J4:L4',
@@ -621,6 +660,28 @@ window.XlsxEngine = (function () {
       ...mergedRowCells(9, 9, 11, 5, S('AÇIKLAMA / COMMENTS')),
     ], 34));
 
+    // Pre-calculate flexible heights (rows 10..28) and auto-fit within SAFE_P1_MAX
+    const fixedBeforeAndAfter = (4 * 20) + 8 + 22 + 22 + 8 + 34 + (22 + 26 + 24 + 24 + 24 + 24 + 24); // 342 pt
+    const itemHeights = [];
+    for (let i = 0; i < 16; i++) {
+      const metaIt = checklistItems[i];
+      const cmt = (checklistState[i].comment || '').trim();
+      const lines = Math.max(2, Math.ceil(Math.max(metaIt.full.length / 56, cmt.length / 42)));
+      itemHeights.push(Math.max(30, lines * 13.5 + 7));
+    }
+    const noteLines = Math.max(4, Math.ceil((notes || '').length / 115));
+    let eachNoteH = Math.max(26, Math.ceil((noteLines * 14.5 + 12) / 3));
+
+    const flexTotal = itemHeights.reduce((a, b) => a + b, 0) + (3 * eachNoteH);
+    const flexBudget = SAFE_P1_MAX - fixedBeforeAndAfter;
+    if (flexTotal > flexBudget && flexBudget > 480) {
+      const ratio = flexBudget / flexTotal;
+      for (let i = 0; i < 16; i++) {
+        itemHeights[i] = Math.max(24, Math.round(itemHeights[i] * ratio * 10) / 10);
+      }
+      eachNoteH = Math.max(22, Math.round(eachNoteH * ratio * 10) / 10);
+    }
+
     // 16 checklist items (rows 10..25)
     for (let i = 0; i < 16; i++) {
       const r = 10 + i;
@@ -628,8 +689,6 @@ window.XlsxEngine = (function () {
       const st = checklistState[i];
       merges.push(`B${r}:F${r}`, `J${r}:L${r}`);
       const cmt = (st.comment || '').trim();
-      const lines = Math.max(2, Math.ceil(Math.max(metaIt.full.length / 55, cmt.length / 40)));
-      const ht = Math.max(32, lines * 14.5 + 8);
       rowsXml.push(buildRow(r, [
         cellN(r, 0, 6, i + 1),
         ...mergedRowCells(r, 1, 5, 7, S(metaIt.full)),
@@ -637,18 +696,16 @@ window.XlsxEngine = (function () {
         cellS(r, 7, st.status === 'nc' ? 12 : 14, S(st.status === 'nc' ? '☑' : '☐')),
         cellS(r, 8, 14, S(st.status === 'na' ? '☑' : '☐')),
         ...mergedRowCells(r, 9, 11, 7, cmt ? S(cmt) : null),
-      ], ht));
+      ], itemHeights[i]));
     }
 
     // Notes (rows 26..28 merged A26:L28)
     merges.push('A26:L28');
-    const noteLines = Math.max(4, Math.ceil((notes || '').length / 110));
-    const eachNoteH = Math.max(28, Math.ceil((noteLines * 15 + 14) / 3));
     for (let r = 26; r <= 28; r++) {
       rowsXml.push(buildRow(r, mergedRowCells(r, 0, 11, 9, r === 26 ? S(notes || 'NOTLAR/NOTES:') : null), eachNoteH));
     }
 
-    // Approvers (rows 29..36)
+    // Approvers (rows 29..35)
     merges.push('A29:L29', 'A30:D30', 'E30:H30', 'I30:L30', 'A31:D32', 'E31:H32', 'I31:L32', 'A33:F33', 'G33:L33', 'A34:F35', 'G34:L35');
     rowsXml.push(buildRow(29, mergedRowCells(29, 0, 11, 8, S('ONAYLAYANLAR / APPROVED BY')), 22));
     rowsXml.push(buildRow(30, [
@@ -656,16 +713,16 @@ window.XlsxEngine = (function () {
       ...mergedRowCells(30, 4, 7, 10, S('Üretim Sorumlusu / Production Responsible')),
       ...mergedRowCells(30, 8, 11, 10, S('Interior Sorumlusu / Interior Responsible')),
     ], 26));
-    rowsXml.push(buildRow(31, [...mergedRowCells(31,0,3,11,null), ...mergedRowCells(31,4,7,11,null), ...mergedRowCells(31,8,11,11,null)], 22));
-    rowsXml.push(buildRow(32, [...mergedRowCells(32,0,3,11,null), ...mergedRowCells(32,4,7,11,null), ...mergedRowCells(32,8,11,11,null)], 22));
+    rowsXml.push(buildRow(31, [...mergedRowCells(31,0,3,11,null), ...mergedRowCells(31,4,7,11,null), ...mergedRowCells(31,8,11,11,null)], 24));
+    rowsXml.push(buildRow(32, [...mergedRowCells(32,0,3,11,null), ...mergedRowCells(32,4,7,11,null), ...mergedRowCells(32,8,11,11,null)], 24));
     rowsXml.push(buildRow(33, [
       ...mergedRowCells(33, 0, 5, 10, S('Kalite Kontrol Sorumlusu / Quality Control Responsible')),
       ...mergedRowCells(33, 6, 11, 10, S('Proje Sorumlusu / Project Responsible')),
     ], 24));
-    rowsXml.push(buildRow(34, [...mergedRowCells(34,0,5,11,null), ...mergedRowCells(34,6,11,11,null)], 22));
-    rowsXml.push(buildRow(35, [...mergedRowCells(35,0,5,11,null), ...mergedRowCells(35,6,11,11,null)], 22));
+    rowsXml.push(buildRow(34, [...mergedRowCells(34,0,5,11,null), ...mergedRowCells(34,6,11,11,null)], 24));
+    rowsXml.push(buildRow(35, [...mergedRowCells(35,0,5,11,null), ...mergedRowCells(35,6,11,11,null)], 24));
 
-    // Photo pages: 32 rows per photo (height 26pt each -> 832pt ~ A4 portrait)
+    // Photo pages: 32 rows x 33.5 pt (~94% of A4 Portrait), strictly centered & 1 photo per page
     const breaks = [];
     const logo = getLogoAsset();
     const mediaFiles = [{ name: 'image1.png', bytes: logo.bytes }];
@@ -678,18 +735,18 @@ window.XlsxEngine = (function () {
       breaks.push(nextRow - 1);
       const p = photos[i];
       const blockStart0 = nextRow - 1;
-      for (let k = 0; k < 32; k++) {
-        rowsXml.push(buildRow(nextRow + k, [cellS(nextRow + k, 0, 15, null)], 26));
+      for (let k = 0; k < PHOTO_ROWS; k++) {
+        rowsXml.push(buildRow(nextRow + k, [cellS(nextRow + k, 0, 15, null)], PHOTO_ROW_PT));
       }
-      merges.push(`A${nextRow}:L${nextRow + 31}`);
+      merges.push(`A${nextRow}:L${nextRow + PHOTO_ROWS - 1}`);
       const buf = new Uint8Array(await p.blob.arrayBuffer());
       mediaFiles.push({ name: `image${i + 2}.jpeg`, bytes: buf });
       dRels.push(`<Relationship Id="rId${i + 2}" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/image" Target="../media/image${i + 2}.jpeg"/>`);
-      anchors.push(picAnchorXml(nextId++, `Foto_${i + 1}`, `rId${i + 2}`, fitBoxInCells(p.width, p.height, colCum, 0, 11, blockStart0, 32, 26, 0.95)));
+      anchors.push(picAnchorXml(nextId++, `Foto_${i + 1}`, `rId${i + 2}`, fitBoxInCells(p.width, p.height, colCum, 0, 11, blockStart0, PHOTO_ROWS, PHOTO_ROW_PT, 0.94)));
       if ((p.comment || '').trim()) {
-        anchors.push(redTextBoxXml(nextId++, `Not_${i + 1}`, p.comment.trim(), 0, 11, blockStart0 + 25, blockStart0 + 30));
+        anchors.push(redTextBoxXml(nextId++, `Not_${i + 1}`, p.comment.trim(), colCum, 0, 11, blockStart0 + 27, blockStart0 + 30, PHOTO_ROW_PT));
       }
-      nextRow += 32;
+      nextRow += PHOTO_ROWS;
     }
 
     const drawingsXml = `<?xml version="1.0" encoding="UTF-8" standalone="yes"?><xdr:wsDr xmlns:xdr="http://schemas.openxmlformats.org/drawingml/2006/spreadsheetDrawing" xmlns:a="http://schemas.openxmlformats.org/drawingml/2006/main" xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships">${anchors.join('')}</xdr:wsDr>`;
@@ -698,6 +755,10 @@ window.XlsxEngine = (function () {
     return assembleXlsx({
       sheetName: 'Kapama Kontrol',
       colWidths, rowsXml, merges, breaks, orientation: 'portrait', fitToWidth: 1,
+      margins: { left: 0.2, right: 0.2, top: 0.25, bottom: 0.25 },
+      scale: Math.floor(fitScale * 100),
+      pageBreakPreview: true,
+      centerV: true,
       drawingsXml, drawingRelsXml, mediaFiles, sharedStrings: ss,
     });
   }

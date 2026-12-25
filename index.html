@@ -42,13 +42,13 @@
       location.href = location.pathname + '?fresh=' + Date.now();
     });
   };
-  // Automatically purge pre-v5.6 stale caches once
+  // Automatically purge pre-v5.7 stale caches once
   try {
-    if (localStorage.getItem('ice68_sw_ver') !== '5.6') {
-      localStorage.setItem('ice68_sw_ver', '5.6');
+    if (localStorage.getItem('ice68_sw_ver') !== '5.7') {
+      localStorage.setItem('ice68_sw_ver', '5.7');
       if ('caches' in window) {
         caches.keys().then(function (ks) {
-          ks.forEach(function (k) { if (k !== 'iceyacht-qc-suite-v5.6') caches.delete(k); });
+          ks.forEach(function (k) { if (k !== 'iceyacht-qc-suite-v5.7') caches.delete(k); });
         });
       }
     }
@@ -68,7 +68,7 @@
       <div>
         <div class="login-title">M/Y DAYS · KALİTE KONTROL</div>
         <div class="login-sub">NB007 · Saha &amp; Doküman Merkezi</div>
-        <span id="loginBootStatus" class="save-badge" style="margin-top:4px;display:inline-block;">⟳ v5.6 Yükleniyor...</span>
+        <span id="loginBootStatus" class="save-badge" style="margin-top:4px;display:inline-block;">⟳ v5.7 Yükleniyor...</span>
       </div>
     </div>
 
@@ -87,7 +87,7 @@
     </div>
 
     <div style="display:flex;justify-content:center;margin-top:2px;">
-      <button type="button" class="btn btn-sm" style="opacity:0.75;font-size:11px;padding:4px 10px;min-height:28px;" onclick="window.__hardResetCache()">♻ Önbelleği Temizle (v5.6)</button>
+      <button type="button" class="btn btn-sm" style="opacity:0.75;font-size:11px;padding:4px 10px;min-height:28px;" onclick="window.__hardResetCache()">♻ Önbelleği Temizle (v5.7)</button>
     </div>
   </div>
 </div>
@@ -99,7 +99,7 @@
   <div class="brand">
     <img id="brandLogo" class="brand-logo" src="./icon-192.png" alt="ICE YACHT">
     <div>
-      <div class="brand-title">ICE YACHT · M/Y DAYS QC <span style="font-size:10px;color:#34d399;font-weight:700;">v5.6</span></div>
+      <div class="brand-title">ICE YACHT · M/Y DAYS QC <span style="font-size:10px;color:#34d399;font-weight:700;">v5.7</span></div>
       <div class="brand-meta">
         <span id="roleBadge" class="role-badge viewer">İZLEYİCİ</span>
         <span id="saveBadge" class="save-badge">● Hazır</span>
@@ -625,7 +625,7 @@
           <button type="button" class="btn btn-warn btn-sm" onclick="openRoleSwitch()">🔑 Rol Değiştir / Çıkış Yap</button>
           <button type="button" class="btn btn-blue btn-sm" onclick="runConnectionDiag()">🧪 Bağlantı &amp; Drive Testi</button>
           <button type="button" class="btn btn-sm" onclick="clearOfflineCache()">🧹 Offline PDF Önbelleğini Temizle</button>
-          <button type="button" class="btn btn-sm btn-danger" onclick="forceAppUpdate()">♻ Önbelleği Sıfırla &amp; Güncelle (v5.6)</button>
+          <button type="button" class="btn btn-sm btn-danger" onclick="forceAppUpdate()">♻ Önbelleği Sıfırla &amp; Güncelle (v5.7)</button>
         </div>
         <pre id="diagOutput" style="display:none;margin-top:12px;background:#0a0f0e;border:1px solid var(--border-strong);border-radius:8px;padding:10px 12px;font-size:12px;color:#a7f3d0;white-space:pre-wrap;word-break:break-word;"></pre>
       </div>

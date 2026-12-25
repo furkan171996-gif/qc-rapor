@@ -430,7 +430,7 @@ async function syncDashboard(showMsg = false) {
       drawingsRoot: res.drawingsRoot || (res.drawings ? {
         rootId: '', folderId: '', folderName: 'Onaylı Çizimler (Eski Script v4.0)',
         breadcrumbs: [{ id: '', name: 'Onaylı Çizimler' }],
-        folders: (res.drawings.disciplines || []).map(d => ({ id: '', name: d + ' (Apps Script v5.7 gerekli)' })),
+        folders: (res.drawings.disciplines || []).map(d => ({ id: '', name: d + ' (Apps Script v5.9 gerekli)' })),
         files: res.drawings.files || [],
       } : { rootId: '', folderId: '', folderName: 'Onaylı Çizimler', breadcrumbs: [{id:'',name:'Onaylı Çizimler'}], folders: [], files: [] }),
       weeklyPlanFiles: res.weeklyPlanFiles || [],
@@ -448,7 +448,7 @@ async function syncDashboard(showMsg = false) {
     renderAllViews();
     setSaveBadge('ok', '● Senkron ' + nowHHMM());
     if (!res.drawingsRoot) {
-      showToast('⚠ Sunucu eski sürümde! Apps Script\'i v5.7 ile "Yeni sürüm" olarak dağıtın.');
+      showToast('⚠ Sunucu eski sürümde! Apps Script\'i v5.9 ile "Yeni sürüm" olarak dağıtın.');
     } else if (showMsg) {
       const fCnt = (res.drawingsRoot.folders || []).length;
       const flCnt = (res.drawingsRoot.files || []).length;
@@ -586,6 +586,12 @@ function downloadBlob(blob, filename) {
   a.href = url; a.download = filename;
   document.body.appendChild(a); a.click();
   setTimeout(() => { document.body.removeChild(a); URL.revokeObjectURL(url); }, 1800);
+}
+function downloadBothFiles(xlsxBytes, xlsxName, pdfBytes, pdfName) {
+  downloadBlob(new Blob([xlsxBytes], { type: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet' }), xlsxName);
+  setTimeout(() => {
+    downloadBlob(new Blob([pdfBytes], { type: 'application/pdf' }), pdfName);
+  }, 550);
 }
 function loadImage(src) {
   return new Promise((res, rej) => { const im = new Image(); im.onload = () => res(im); im.onerror = rej; im.src = src; });
@@ -1039,6 +1045,32 @@ async function exportKapatmaOnly() {
   } finally { setBusy(false); }
 }
 
+async function exportKapatmaPdfOnly() {
+  setBusy(true, 'Kapatma PDF raporu hazırlanıyor...');
+  try {
+    const meta = getKapMeta();
+    const pdfBytes = await PdfEngine.buildKapatmaPdf({ meta, checklistItems: CHECKLIST_ITEMS, checklistState: forms.kap.checklist, notes: forms.kap.notes, photos: forms.kap.photos });
+    const fname = `${(meta.area || 'Kapatma_Formu').replace(/[\\/:*?"<>|]/g, '').trim()}_${meta.dateTR || 'Rapor'}.pdf`;
+    downloadBlob(new Blob([pdfBytes], { type: 'application/pdf' }), fname);
+    showToast('PDF indirildi: ' + fname);
+  } catch (err) { alert('PDF hatası: ' + err.message); }
+  finally { setBusy(false); }
+}
+
+async function exportKapatmaBoth() {
+  setBusy(true, 'Kapatma Excel + PDF hazırlanıyor...');
+  try {
+    const meta = getKapMeta();
+    const base = `${(meta.area || 'Kapatma_Formu').replace(/[\\/:*?"<>|]/g, '').trim()}_${meta.dateTR || 'Rapor'}`;
+    const xlsxBytes = await XlsxEngine.buildKapatmaXlsx({ meta, checklistItems: CHECKLIST_ITEMS, checklistState: forms.kap.checklist, notes: forms.kap.notes, photos: forms.kap.photos });
+    document.getElementById('busyText').textContent = 'PDF oluşturuluyor...';
+    const pdfBytes = await PdfEngine.buildKapatmaPdf({ meta, checklistItems: CHECKLIST_ITEMS, checklistState: forms.kap.checklist, notes: forms.kap.notes, photos: forms.kap.photos });
+    downloadBothFiles(xlsxBytes, base + '.xlsx', pdfBytes, base + '.pdf');
+    showToast('Excel ve PDF indirildi: ' + base);
+  } catch (err) { alert('Dışa aktarma hatası: ' + err.message); }
+  finally { setBusy(false); }
+}
+
 async function publishKapatma(alsoPushRemarks) {
   const meta = getKapMeta();
   if (!meta.area) return showToast('Lütfen Kapatılacak Bölge adını girin.');
@@ -1046,8 +1078,10 @@ async function publishKapatma(alsoPushRemarks) {
   try {
     const bytes = await XlsxEngine.buildKapatmaXlsx({ meta, checklistItems: CHECKLIST_ITEMS, checklistState: forms.kap.checklist, notes: forms.kap.notes, photos: forms.kap.photos });
     const fname = `${meta.area.replace(/[\\/:*?"<>|]/g, '').trim()}_${meta.dateTR || 'Rapor'}.xlsx`;
-    // Always download local backup too
-    downloadBlob(new Blob([bytes], { type: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet' }), fname);
+    // Always download BOTH Excel and PDF locally too
+    document.getElementById('busyText').textContent = 'PDF hazırlanıyor...';
+    const pdfBytes = await PdfEngine.buildKapatmaPdf({ meta, checklistItems: CHECKLIST_ITEMS, checklistState: forms.kap.checklist, notes: forms.kap.notes, photos: forms.kap.photos });
+    downloadBothFiles(bytes, fname, pdfBytes, fname.replace(/\.xlsx$/i, '.pdf'));
 
     // Build remark items from photos with comments (or open checklist items if no photo comments)
     const remarkPayload = [];
@@ -1204,9 +1238,37 @@ async function exportBoruOnly() {
     const meta = getBoruMeta();
     const bytes = await XlsxEngine.buildBoruXlsx({ meta, photos: forms.boru.photos });
     const fname = `${(meta.location || meta.reportNo || 'Boru_Devre').replace(/[\\/:*?"<>|]/g, '').trim()}_${meta.dateTR || 'Rapor'}.xlsx`;
-    downloadBlob(new Blob([bytes], { type: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet' }), fname);
+    document.getElementById('busyText').textContent = 'PDF hazırlanıyor...';
+    const pdfBytes = await PdfEngine.buildBoruPdf({ meta, photos: forms.boru.photos });
+    downloadBothFiles(bytes, fname, pdfBytes, fname.replace(/\.xlsx$/i, '.pdf'));
     showToast('Excel indirildi: ' + fname);
   } finally { setBusy(false); }
+}
+
+async function exportBoruPdfOnly() {
+  setBusy(true, 'Boru Devre PDF hazırlanıyor...');
+  try {
+    const meta = getBoruMeta();
+    const pdfBytes = await PdfEngine.buildBoruPdf({ meta, photos: forms.boru.photos });
+    const fname = `${(meta.location || meta.reportNo || 'Boru_Devre').replace(/[\\/:*?"<>|]/g, '').trim()}_${meta.dateTR || 'Rapor'}.pdf`;
+    downloadBlob(new Blob([pdfBytes], { type: 'application/pdf' }), fname);
+    showToast('PDF indirildi: ' + fname);
+  } catch (err) { alert('PDF hatası: ' + err.message); }
+  finally { setBusy(false); }
+}
+
+async function exportBoruBoth() {
+  setBusy(true, 'Boru Devre Excel + PDF hazırlanıyor...');
+  try {
+    const meta = getBoruMeta();
+    const base = `${(meta.location || meta.reportNo || 'Boru_Devre').replace(/[\\/:*?"<>|]/g, '').trim()}_${meta.dateTR || 'Rapor'}`;
+    const xlsxBytes = await XlsxEngine.buildBoruXlsx({ meta, photos: forms.boru.photos });
+    document.getElementById('busyText').textContent = 'PDF oluşturuluyor...';
+    const pdfBytes = await PdfEngine.buildBoruPdf({ meta, photos: forms.boru.photos });
+    downloadBothFiles(xlsxBytes, base + '.xlsx', pdfBytes, base + '.pdf');
+    showToast('Excel ve PDF indirildi: ' + base);
+  } catch (err) { alert('Dışa aktarma hatası: ' + err.message); }
+  finally { setBusy(false); }
 }
 
 async function publishBoru(pushIfNc) {
@@ -1399,9 +1461,37 @@ async function exportKKOnly() {
     const meta = getKKMeta();
     const bytes = await XlsxEngine.buildKKRemarkXlsx({ meta, items: forms.kk.items });
     const fname = `Kalite_Kontrol_Raporu_${meta.reportNo.replace(/[\\/:*?"<>|]/g, '')}_${meta.dateTR || ''}.xlsx`;
-    downloadBlob(new Blob([bytes], { type: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet' }), fname);
+    document.getElementById('busyText').textContent = 'PDF hazırlanıyor...';
+    const pdfBytes = await PdfEngine.buildKKRemarkPdf({ meta, items: forms.kk.items });
+    downloadBothFiles(bytes, fname, pdfBytes, fname.replace(/\.xlsx$/i, '.pdf'));
     showToast('Excel indirildi: ' + fname);
   } finally { setBusy(false); }
+}
+
+async function exportKKPdfOnly() {
+  setBusy(true, 'KK Remark PDF hazırlanıyor...');
+  try {
+    const meta = getKKMeta();
+    const pdfBytes = await PdfEngine.buildKKRemarkPdf({ meta, items: forms.kk.items });
+    const fname = `Kalite_Kontrol_Raporu_${meta.reportNo.replace(/[\\/:*?"<>|]/g, '')}_${meta.dateTR || ''}.pdf`;
+    downloadBlob(new Blob([pdfBytes], { type: 'application/pdf' }), fname);
+    showToast('PDF indirildi: ' + fname);
+  } catch (err) { alert('PDF hatası: ' + err.message); }
+  finally { setBusy(false); }
+}
+
+async function exportKKBoth() {
+  setBusy(true, 'KK Remark Excel + PDF hazırlanıyor...');
+  try {
+    const meta = getKKMeta();
+    const base = `Kalite_Kontrol_Raporu_${meta.reportNo.replace(/[\\/:*?"<>|]/g, '')}_${meta.dateTR || ''}`;
+    const xlsxBytes = await XlsxEngine.buildKKRemarkXlsx({ meta, items: forms.kk.items });
+    document.getElementById('busyText').textContent = 'PDF oluşturuluyor...';
+    const pdfBytes = await PdfEngine.buildKKRemarkPdf({ meta, items: forms.kk.items });
+    downloadBothFiles(xlsxBytes, base + '.xlsx', pdfBytes, base + '.pdf');
+    showToast('Excel ve PDF indirildi: ' + base);
+  } catch (err) { alert('Dışa aktarma hatası: ' + err.message); }
+  finally { setBusy(false); }
 }
 
 async function publishKK(pushRemarks) {
@@ -2047,6 +2137,34 @@ async function exportRemarkListExcel() {
   } finally { setBusy(false); }
 }
 
+async function exportRemarkListPdf() {
+  const list = getFilteredRemarks();
+  if (!list.length) return showToast('Dışa aktarılacak remark yok.');
+  setBusy(true, 'QC Remark Takip Listesi (.pdf) oluşturuluyor...');
+  try {
+    const pdfBytes = await PdfEngine.buildRemarkListPdf({ remarks: list, dateTR: fmtDateTR(todayIso()) });
+    const fname = `MY_DAYS_QC_Remark_Takip_Listesi_${fmtDateTR(todayIso())}.pdf`;
+    downloadBlob(new Blob([pdfBytes], { type: 'application/pdf' }), fname);
+    showToast('Takip Listesi PDF indirildi.');
+  } catch (err) { alert('PDF hatası: ' + err.message); }
+  finally { setBusy(false); }
+}
+
+async function exportRemarkListBoth() {
+  const list = getFilteredRemarks();
+  if (!list.length) return showToast('Dışa aktarılacak remark yok.');
+  setBusy(true, 'Takip Listesi Excel + PDF oluşturuluyor...');
+  try {
+    const dt = fmtDateTR(todayIso());
+    const base = `MY_DAYS_QC_Remark_Takip_Listesi_${dt}`;
+    const xlsxBytes = await XlsxEngine.buildRemarkListXlsx({ remarks: list, dateTR: dt, photoMap: {} });
+    const pdfBytes = await PdfEngine.buildRemarkListPdf({ remarks: list, dateTR: dt });
+    downloadBothFiles(xlsxBytes, base + '.xlsx', pdfBytes, base + '.pdf');
+    showToast('Takip Listesi Excel ve PDF indirildi.');
+  } catch (err) { alert('Dışa aktarma hatası: ' + err.message); }
+  finally { setBusy(false); }
+}
+
 // --- APPROVED CLASS DRAWINGS (MULTI-LEVEL FOLDER EXPLORER + DEEP SEARCH) ---
 function toggleDrawingUpload() {
   const b = document.getElementById('drawingUploadBox');
@@ -2531,6 +2649,25 @@ async function exportFilteredClassExcel() {
     downloadBlob(new Blob([bytes], { type: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet' }), fname);
     showToast(`Filtreli Excel indirildi (${xlsUi.filteredRows.length} satır).`);
   } finally { setBusy(false); }
+}
+
+async function exportFilteredClassPdf() {
+  const ps = xlsUi.parsedSheet;
+  if (!ps || !xlsUi.filteredRows.length) return showToast('Dışa aktarılacak satır yok.');
+  setBusy(true, 'Filtrelenmiş PDF oluşturuluyor...');
+  try {
+    const baseName = (activeExcelFileMeta ? activeExcelFileMeta.name : 'Tablo').replace(/\.xlsx$/i, '');
+    const pdfBytes = await PdfEngine.buildGenericTablePdf({
+      title: `${baseName} — ${ps.sheetName}`,
+      subtitle: `Filtreli Görünüm (${xlsUi.filteredRows.length} satır)  |  Tarih: ${fmtDateTR(todayIso())}`,
+      headers: ps.headers,
+      rows: xlsUi.filteredRows,
+    });
+    const fname = `${baseName}_${ps.sheetName}_Filtreli.pdf`.replace(/[\\/:*?"<>|]/g, '_');
+    downloadBlob(new Blob([pdfBytes], { type: 'application/pdf' }), fname);
+    showToast(`Filtreli PDF indirildi (${xlsUi.filteredRows.length} satır).`);
+  } catch (err) { alert('PDF hatası: ' + err.message); }
+  finally { setBusy(false); }
 }
 
 function showExcelViewer(title, hostId = 'classExcelViewerHost') {
@@ -3296,7 +3433,7 @@ async function runConnectionDiag() {
   const lines = [];
   const log = (s) => { lines.push(s); out.textContent = lines.join('\n'); };
 
-  log('=== ICE68 QC SUITE v5.7 BAĞLANTI TANISI ===');
+  log('=== ICE68 QC SUITE v5.9 BAĞLANTI TANISI ===');
   log('Mod: ONLINE (Sunucu Zorunlu)');
   log('Rol: ' + session.role);
   const url = (document.getElementById('setApiUrl').value || session.apiUrl || DEFAULT_API_URL || '').trim();
@@ -3350,7 +3487,7 @@ window.__QC_APP_LOADED = true;
 async function boot() {
   const stEl = document.getElementById('loginBootStatus');
   if (stEl) {
-    stEl.textContent = '● v5.7 Hazır';
+    stEl.textContent = '● v5.9 Hazır';
     stEl.style.color = '#34d399';
     stEl.style.borderColor = 'rgba(16,185,129,0.45)';
   }

@@ -551,18 +551,29 @@ window.XlsxEngine = (function () {
       `<xdr:spPr><a:prstGeom prst="rect"><a:avLst/></a:prstGeom></xdr:spPr></xdr:pic><xdr:clientData/></xdr:twoCellAnchor>`;
   }
 
-  function redTextBoxXml(id, name, text, colCum, cStart, cEnd, rStart0, rEnd0, rowHeightPt) {
-    const sz = text.length > 160 ? 1800 : (text.length > 100 ? 2000 : 2200);
-    const endColW = colCum[cEnd + 1] - colCum[cEnd];
-    const c2Off = Math.max(20000, endColW - 100000);
-    const r2Off = Math.max(20000, Math.round(rowHeightPt * 12700) - 40000);
+  function redTextBoxXml(id, name, text, colCum, x0Emu, x1Emu, rStart0, rEnd0, rowHeightPt) {
+    const sz = text.length > 160 ? 1800 : (text.length > 95 ? 2100 : 2400);
+    const totalW = colCum[colCum.length - 1];
+    // Keep text box aligned inside photo width (at least 72% of page width, with neat side inset)
+    const minW = totalW * 0.72;
+    let bx0 = x0Emu + 120000;
+    let bx1 = x1Emu - 120000;
+    if (bx1 - bx0 < minW) {
+      bx0 = (totalW - minW) / 2;
+      bx1 = bx0 + minW;
+    }
+    bx0 = Math.max(80000, bx0);
+    bx1 = Math.min(totalW - 80000, bx1);
+    const [c1, c1o] = emuToCol(bx0, colCum);
+    const [c2, c2o] = emuToCol(bx1, colCum);
+    const r2Off = Math.max(20000, Math.round(rowHeightPt * 12700) - 60000);
     return `<xdr:twoCellAnchor editAs="oneCell">` +
-      `<xdr:from><xdr:col>${cStart}</xdr:col><xdr:colOff>100000</xdr:colOff><xdr:row>${rStart0}</xdr:row><xdr:rowOff>40000</xdr:rowOff></xdr:from>` +
-      `<xdr:to><xdr:col>${cEnd}</xdr:col><xdr:colOff>${c2Off}</xdr:colOff><xdr:row>${rEnd0}</xdr:row><xdr:rowOff>${r2Off}</xdr:rowOff></xdr:to>` +
+      `<xdr:from><xdr:col>${c1}</xdr:col><xdr:colOff>${c1o}</xdr:colOff><xdr:row>${rStart0}</xdr:row><xdr:rowOff>60000</xdr:rowOff></xdr:from>` +
+      `<xdr:to><xdr:col>${c2}</xdr:col><xdr:colOff>${c2o}</xdr:colOff><xdr:row>${rEnd0}</xdr:row><xdr:rowOff>${r2Off}</xdr:rowOff></xdr:to>` +
       `<xdr:sp macro="" textlink=""><xdr:nvSpPr><xdr:cNvPr id="${id}" name="${xmlEsc(name)}"/><xdr:cNvSpPr txBox="1"/></xdr:nvSpPr>` +
       `<xdr:spPr><a:prstGeom prst="rect"><a:avLst/></a:prstGeom><a:solidFill><a:srgbClr val="FFFFFF"><a:alpha val="93000"/></a:srgbClr></a:solidFill>` +
-      `<a:ln w="12700" cmpd="sng"><a:solidFill><a:srgbClr val="202F51"/></a:solidFill></a:ln></xdr:spPr>` +
-      `<xdr:txBody><a:bodyPr vertOverflow="overflow" horzOverflow="clip" wrap="square" rtlCol="0" anchor="ctr" lIns="80000" tIns="40000" rIns="80000" bIns="40000"/>` +
+      `<a:ln w="15875" cmpd="sng"><a:solidFill><a:srgbClr val="202F51"/></a:solidFill></a:ln></xdr:spPr>` +
+      `<xdr:txBody><a:bodyPr vertOverflow="overflow" horzOverflow="clip" wrap="square" rtlCol="0" anchor="ctr" lIns="90000" tIns="45000" rIns="90000" bIns="45000"/>` +
       `<a:lstStyle/><a:p><a:pPr algn="ctr"/><a:r><a:rPr lang="tr-TR" sz="${sz}" b="1"><a:solidFill><a:srgbClr val="DC2626"/></a:solidFill></a:rPr>` +
       `<a:t>${xmlEsc(text)}</a:t></a:r></a:p></xdr:txBody></xdr:sp><xdr:clientData/></xdr:twoCellAnchor>`;
   }
@@ -606,16 +617,16 @@ window.XlsxEngine = (function () {
     const colWidths = [6, 12, 12, 12, 12, 12, 10, 10, 10, 16, 16, 16]; // 12 cols A..L
     const colCum = makeColCum(colWidths);
 
-    // Exact A4 Portrait printable geometry (margins: L/R 0.20", T/B 0.25")
+    // Full-page A4 Portrait geometry (minimal margins: L/R 0.08", T/B 0.08")
     const totalColPx = colWidths.reduce((acc, w) => acc + Math.round(w * 7 + 5), 0);
     const totalColPt = totalColPx * 0.75;
-    const availW = (8.2677 - 0.40) * 72; // 566.47 pt
-    const availH = (11.6929 - 0.50) * 72; // 805.89 pt
-    const fitScale = availW / totalColPt; // ~0.7072
-    const maxPageH = availH / fitScale;   // ~1139.5 pt
-    const SAFE_P1_MAX = 1045;             // ~95 pt unscaled safety margin so Page 1 NEVER overflows!
+    const availW = (8.2677 - 0.16) * 72;  // 583.75 pt
+    const availH = (11.6929 - 0.16) * 72; // 830.37 pt
+    const fitScale = availW / totalColPt; // ~0.7288
+    const maxPageH = availH / fitScale;   // ~1139.4 pt
+    const SAFE_P1_MAX = 1050;             // ~90 pt safety margin so Page 1 NEVER overflows
     const PHOTO_ROWS = 32;
-    const PHOTO_ROW_PT = Math.round(((maxPageH * 0.94) / PHOTO_ROWS) * 10) / 10; // ~33.5 pt
+    const PHOTO_ROW_PT = Math.round(((maxPageH * 0.985) / PHOTO_ROWS) * 10) / 10; // ~35.1 pt -> fills full A4 height!
 
     const rowsXml = [];
     const merges = [
@@ -742,9 +753,15 @@ window.XlsxEngine = (function () {
       const buf = new Uint8Array(await p.blob.arrayBuffer());
       mediaFiles.push({ name: `image${i + 2}.jpeg`, bytes: buf });
       dRels.push(`<Relationship Id="rId${i + 2}" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/image" Target="../media/image${i + 2}.jpeg"/>`);
-      anchors.push(picAnchorXml(nextId++, `Foto_${i + 1}`, `rId${i + 2}`, fitBoxInCells(p.width, p.height, colCum, 0, 11, blockStart0, PHOTO_ROWS, PHOTO_ROW_PT, 0.94)));
+      const picBox = fitBoxInCells(p.width, p.height, colCum, 0, 11, blockStart0, PHOTO_ROWS, PHOTO_ROW_PT, 0.995);
+      anchors.push(picAnchorXml(nextId++, `Foto_${i + 1}`, `rId${i + 2}`, picBox));
       if ((p.comment || '').trim()) {
-        anchors.push(redTextBoxXml(nextId++, `Not_${i + 1}`, p.comment.trim(), colCum, 0, 11, blockStart0 + 27, blockStart0 + 30, PHOTO_ROW_PT));
+        const px0 = colCum[picBox[0]] + picBox[1];
+        const px1 = colCum[picBox[4]] + picBox[5];
+        const txtLen = p.comment.trim().length;
+        const rStart = txtLen > 120 ? (blockStart0 + 27) : (blockStart0 + 28);
+        const rEnd = blockStart0 + 30;
+        anchors.push(redTextBoxXml(nextId++, `Not_${i + 1}`, p.comment.trim(), colCum, px0, px1, rStart, rEnd, PHOTO_ROW_PT));
       }
       nextRow += PHOTO_ROWS;
     }
@@ -755,7 +772,7 @@ window.XlsxEngine = (function () {
     return assembleXlsx({
       sheetName: 'Kapama Kontrol',
       colWidths, rowsXml, merges, breaks, orientation: 'portrait', fitToWidth: 1,
-      margins: { left: 0.2, right: 0.2, top: 0.25, bottom: 0.25 },
+      margins: { left: 0.08, right: 0.08, top: 0.08, bottom: 0.08 },
       scale: Math.floor(fitScale * 100),
       pageBreakPreview: true,
       centerV: true,

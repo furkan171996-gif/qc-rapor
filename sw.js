@@ -1,13 +1,14 @@
-const CACHE_NAME = 'iceyacht-qc-suite-v5.7';
+const CACHE_NAME = 'iceyacht-qc-suite-v5.9';
 const ASSETS = [
   './',
   './index.html',
-  './styles.css?v=5.2',
-  './logo.js?v=5.2',
-  './config.js?v=5.2',
-  './charts.js?v=5.2',
-  './xlsx-engine.js?v=5.2',
-  './app.js?v=5.2',
+  './styles.css?v=5.8',
+  './logo.js?v=5.8',
+  './config.js?v=5.8',
+  './charts.js?v=5.8',
+  './xlsx-engine.js?v=5.8',
+  './pdf-engine.js?v=5.8',
+  './app.js?v=5.8',
   './manifest.json',
   './icon-192.png',
   './icon-512.png'
